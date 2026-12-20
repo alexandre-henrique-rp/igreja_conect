@@ -10,6 +10,7 @@
  * @see .harness/RAG/convention-monetary-values.md
  */
 import { z } from "zod";
+import { calendarDate } from "./calendar-date";
 
 /** Categorias de lançamento financeiro (mesmo enum do schema Prisma). */
 export const CATEGORIAS_LANCAMENTO = [
@@ -56,9 +57,7 @@ export const LancamentoCreateSchema = z
       .uuid("membroId deve ser um UUID válido.")
       .optional()
       .nullable(),
-    dataCompetencia: z.coerce.date({
-      message: "Data de competência inválida.",
-    }),
+    dataCompetencia: calendarDate("Data de competência inválida."),
     descricao: z
       .string()
       .min(1, "Descrição não pode ser vazia.")

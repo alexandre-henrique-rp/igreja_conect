@@ -1,4 +1,5 @@
 import { prisma } from "~/db/prisma.server";
+import { todayAsCalendarDate } from "./schemas/calendar-date";
 import { assertCanSeeEstoque, assertCanManageEstoque } from "./rbac.server";
 import { logAction } from "./audit.server";
 import {
@@ -314,7 +315,10 @@ export async function comprarRequisicao(
             categoria: "COMPRA_ESTOQUE",
             descricao: `Compra de estoque: ${req.nomeItem} (qtd: ${req.quantidade})`,
             valorCentavos: parsed.valorCentavos,
-            dataCompetencia: new Date(),
+            // Data de calendário do dia em São Paulo, não o instante. Com
+            // `new Date()` uma compra feita às 22h recebia a data do dia
+            // seguinte no calendário UTC.
+            dataCompetencia: todayAsCalendarDate(),
             status: "PAGO",
             caixaId: parsed.caixaId,
           },

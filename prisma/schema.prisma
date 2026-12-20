@@ -308,7 +308,13 @@ model Lancamento {
   descricao       String?
   // Para SAÍDAS: informa o beneficiário/destino do valor (ex: "Novo som", "Empresa XYZ"). Opcional.
   beneficiario    String?
-  dataCompetencia DateTime            @default(now())
+  /// Data de calendário (sem hora), armazenada como meia-noite UTC.
+  /// Sem `@default(now())` de propósito: o default gravava o **instante** da
+  /// criação, então um lançamento feito entre 21:00 e 23:59 de São Paulo
+  /// nascia com o dia UTC seguinte. Quem cria deve passar o valor explícito,
+  /// via `calendarDate()` ou `todayAsCalendarDate()`
+  /// (`app/lib/schemas/calendar-date.ts`).
+  dataCompetencia DateTime
 
   caixaId String
   caixa   Caixa  @relation(fields: [caixaId], references: [id], onDelete: Restrict)

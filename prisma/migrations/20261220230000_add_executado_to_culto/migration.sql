@@ -1,0 +1,19 @@
+-- Acerta o drift entre o histórico de migrations, o banco e o `schema.prisma`.
+--
+-- CONTEXTO
+-- `prisma/migrations/20260725204458_add_culto_evento_to_escala` e
+-- `20260725205316_add_ministerio_to_culto` reconstroem a tabela `cultos` sem a
+-- coluna `executado`. Mas tanto `prisma/schema.prisma`
+-- (`executado Boolean @default(false)`) quanto o banco de desenvolvimento
+-- (`"executado" BOOLEAN NOT NULL DEFAULT false`) a possuem: a coluna foi
+-- aplicada com `prisma db push`, sem gerar migration.
+--
+-- CONSEQUÊNCIA
+-- `prisma migrate dev` detectava drift e exigia **resetar o banco**, perdendo
+-- todos os dados, o que bloqueava qualquer mudança futura de schema.
+--
+-- APLICAÇÃO
+-- Em banco novo, que replica o histórico desde o início, esta migration cria a
+-- coluna. Nos bancos onde o `db push` já a criou, ela é registrada como
+-- aplicada sem executar, via `prisma migrate resolve --applied`.
+ALTER TABLE "cultos" ADD COLUMN "executado" BOOLEAN NOT NULL DEFAULT false;

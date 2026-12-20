@@ -10,6 +10,7 @@
  *   DISCIPULADOR 403, 0 caixas, caixa arquivado não conta no agregado.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
+import { todayAsCalendarDate } from "./schemas/calendar-date";
 import { prismaTest, setupTestDb } from "../../tests/helpers/db";
 import type { SessionUser } from "./session.types";
 
@@ -206,6 +207,7 @@ describe("finance.server — getDashboardFinanceiro (S06-T10)", () => {
           caixaId: c1.id,
           membroId: i === 0 ? membro.id : null,
           descricao: `Lançamento ${i}`,
+          dataCompetencia: todayAsCalendarDate(),
         },
       });
     }
@@ -310,6 +312,7 @@ describe("finance.server — getDizimosByMembro (S08-T01)", () => {
       data: {
         tipo: "ENTRADA", categoria: "DIZIMO", valorCentavos: 3000,
         caixaId: caixa.id, membroId: membro.id, descricao: "Dizimo pastor",
+        dataCompetencia: todayAsCalendarDate(),
       },
     });
     const result = await getDizimosByMembro(membro.id, userWith("PASTOR"));
@@ -324,6 +327,7 @@ describe("finance.server — getDizimosByMembro (S08-T01)", () => {
       data: {
         tipo: "ENTRADA", categoria: "DIZIMO", valorCentavos: 7000,
         caixaId: caixa.id, membroId: membro.id, descricao: "Dizimo financeiro",
+        dataCompetencia: todayAsCalendarDate(),
       },
     });
     const result = await getDizimosByMembro(membro.id, userWith("FINANCEIRO"));

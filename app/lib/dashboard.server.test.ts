@@ -8,6 +8,7 @@
  *  - Membros ativos, visitantes do mês, alertas não lidos
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
+import { todayAsCalendarDate } from "./schemas/calendar-date";
 import { prismaTest, setupTestDb } from "../../tests/helpers/db";
 import type { SessionUser } from "./session.types";
 
@@ -114,6 +115,9 @@ describe("dashboard.server — getDashboardData", () => {
         descricao: "Dízimo Teste",
         caixaId: caixa.id,
         membroId: admin.id,
+        // `dataCompetencia` deixou de ter `@default(now())`: o default gravava
+        // o instante da criação num campo que representa um dia.
+        dataCompetencia: todayAsCalendarDate(),
       },
     });
 

@@ -20,6 +20,7 @@
  * @see docs/REGRAS_DE_NEGOCIO.md (RN-FIN-02)
  */
 import { z } from "zod";
+import { calendarDate, todayAsCalendarDate } from "./calendar-date";
 
 /**
  * Schema de criacao de Transferencia entre Caixas.
@@ -40,7 +41,9 @@ export const TransferenciaCreateSchema = z
     destinoId: z.string().uuid("destinoId deve ser UUID valido."),
     valorCentavos: z.number().int("valorCentavos deve ser inteiro.").positive("valorCentavos deve ser positivo."),
     descricao: z.string().min(0).max(200, "Descricao deve ter no maximo 200 caracteres.").optional(),
-    data: z.coerce.date().default(() => new Date()),
+    data: calendarDate("Data da transferência inválida.").default(() =>
+      todayAsCalendarDate(),
+    ),
     /** UUID v4 — evita double-submit/race (SEC-S07-003). */
     idempotencyKey: z.string().uuid("idempotencyKey deve ser UUID v4.").optional(),
   })

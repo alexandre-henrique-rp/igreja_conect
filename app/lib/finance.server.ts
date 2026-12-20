@@ -91,7 +91,8 @@ export async function getDizimosByMembro(
   const [dizimosRaw, agregado] = await Promise.all([
     prisma.lancamento.findMany({
       where,
-      orderBy: { dataCompetencia: "desc" },
+      // Mesmo desempate por `createdAt`: ver nota em `getDashboardFinanceiro`.
+      orderBy: [{ dataCompetencia: "desc" }, { createdAt: "desc" }],
       select: { id: true, valorCentavos: true, dataCompetencia: true, caixaId: true, caixa: { select: { nome: true } } },
     }),
     prisma.lancamento.aggregate({
@@ -325,7 +326,10 @@ export async function getDashboardFinanceiro(
   // 4) Últimos 5 lançamentos, com filtro DIZIMO para SECRETARIO.
   const ultimosLancamentosRaw = await prisma.lancamento.findMany({
     where: whereRbac,
-    orderBy: { dataCompetencia: "desc" },
+    // `dataCompetencia` é data de calendário (sem hora), então não distingue
+    // lançamentos do mesmo dia. `createdAt` é instante real e serve de
+    // desempate, mantendo "os últimos" estável e previsível.
+    orderBy: [{ dataCompetencia: "desc" }, { createdAt: "desc" }],
     take: 5,
     include: {
       caixa: { select: { id: true, nome: true } },

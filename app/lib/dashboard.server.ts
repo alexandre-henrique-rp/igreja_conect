@@ -258,7 +258,9 @@ export async function getDashboardData(
 
     const lancamentos = await prisma.lancamento.findMany({
       where: whereLancamento,
-      orderBy: { dataCompetencia: "desc" },
+      // Desempate por `createdAt`: `dataCompetencia` é data de calendário e
+      // não distingue lançamentos do mesmo dia.
+      orderBy: [{ dataCompetencia: "desc" }, { createdAt: "desc" }],
       take: 4,
       include: {
         membro: { select: { nome: true } },

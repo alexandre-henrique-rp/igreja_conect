@@ -67,7 +67,9 @@ export async function loader({ context }: Route.LoaderArgs) {
     }),
     prisma.lancamento.findMany({
       where: whereLancamento,
-      orderBy: { dataCompetencia: "desc" },
+      // Desempate por `createdAt`: `dataCompetencia` é data de calendário e
+      // não distingue lançamentos do mesmo dia.
+      orderBy: [{ dataCompetencia: "desc" }, { createdAt: "desc" }],
       take: 6,
       include: {
         caixa: { select: { nome: true } },
