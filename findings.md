@@ -1,0 +1,574 @@
+# Findings & Decisions
+
+## Requirements
+- Corrigir os bugs da auditoria por severidade (C, A, M, B), depois frontend/CSS. Cada fase é um incremento testável com TDD.
+- Nenhum código-fonte é alterado nesta etapa. Só `task_plan.md` e `findings.md` são escritos.
+
+## Fontes
+| Fonte | Conteúdo | Status |
+|-------|----------|--------|
+| Brief do usuário | IDs C1, A1–A10, M1–M14, B1–B3, itens de frontend e de rotas | Não reverificado no código nesta sessão |
+| `docs/security-audit/relatorio-auditoria-seguranca.pdf` (texto em /tmp/auditoria.txt) | 18 achados F-01 a F-18, 5 categorias (C1–C5 são categorias, não severidades). Totais: 3 críticos, 3 altos, 2 médios, 10 baixos | Lido nesta sessão, não reverificado no código |
+
+## Achados do brief (severidade inferida pela letra: C=crítica, A=alta, M=média, B=baixa; confirmar)
+| ID | Sev. | Arquivo:linha | Descrição | Status |
+|----|------|---------------|-----------|--------|
+| C1 | Crítica | app/lib/members.server.ts ~282, ~389 | SECRETARIO (e outros) define cargo ADMIN/PASTOR no create/edit; sem checagem de autoedição | Reportado, não reverificado |
+| A1 | Alta | app/lib/discipleship.server.ts ~120, ~199 | assignDisciple/unassignDisciple sem checagem de escopo (IDOR) | Reportado, não reverificado |
+| A2 | Alta | app/routes/api/search.ts ~33 | Busca de membros sem escopo de listMembros e sem exigir cargo | Reportado, não reverificado |
+| A3 | Alta | app/routes/app/estoque.requisicoes.$id.tsx | Aprovar/rejeitar/comprar sem restrição por cargo; autoaprovação possível | Reportado, não reverificado |
+| A4 | Alta | app/lib/lancamentos.server.ts ~91-97 | permitirSaldoNegativo em SAIDA; saldo não revalidado na transação | Reportado, não reverificado |
+| A5 | Alta | app/lib/schemas/lancamentos.ts ~74-93 | DIZIMO aceito em SAIDA | Reportado, não reverificado |
+| A6 | Alta | módulo de estoque (baixaPorPerda) | Baixa por perda sem laudo (RN-EST-05) | Reportado, não reverificado |
+| A8 | Alta | app/lib/audit.server.ts ~20, ~80 | IP puro na allowlist de auditoria (LGPD) | Reportado, não reverificado |
+| A9 | Alta | módulo de patrimônio/estoque | Hard-delete de item com movimentações | Reportado, não reverificado |
+| A10 | Alta | discipulado (count + update) | Condição de corrida sem transação | Reportado, não reverificado |
+| M1 | Média | regras de LIDER | Escopo de LIDER diverge da matriz (exige ministerioLideranca na sessão) | Decisão pendente (Fase 9) |
+| M2 | Média | app/routes.ts; regras de DISCIPULADOR | Ambíguo: aparece como rota ausente (Fase 7) e como decisão de Cargo (Fase 9) | Confirmar |
+| M3 | Média | membros.novo.tsx ~67-70, ~115-118; usarConvite | Ambíguo: throw Response (Fase 7) e updateMany de convite (Fase 6) | Confirmar |
+| M4 | Média | transferências (idempotência); login/audit | Aparece em Fase 6 (hash de payload) e Fase 8 (rate limit, HMAC) | Confirmar |
+| M5 | Média | transferencias.server.ts ~93 | Aparece em Fase 6 (tx) e Fase 9 (SECRETARIO escalas/dashboard) | Confirmar |
+| M6 | Média | regra de SECRETARIO (escalas/dashboard) | Divergência matriz x código | Decisão pendente (Fase 9) |
+| M11 | Média | usarConvite | Uso de convite sem atomicidade | Reportado, não reverificado |
+| M13 | Média | regra de PASTOR (consumo) | Divergência matriz x código | Decisão pendente (Fase 9) |
+| M14 | Média | regra a confirmar | Sem detalhe no brief | Decisão pendente (Fase 9) |
+| B1 | Baixa | membros.$id.tsx ~229 e membros.* | Erros de validação com status incorreto; Prisma code exposto | Reportado, não reverificado |
+| B2 | Baixa | regra a confirmar | Sem detalhe no brief | Decisão pendente (Fase 9) |
+| B3 | Baixa | somas de dízimo | Soma inclui tipo SAIDA | Reportado, não reverificado |
+
+## Achados do relatório PDF (F-01 a F-18)
+Severidades do PDF: F-01, F-04, F-05, F-11 em prioridade P1/P2 com severidade Alta, F-13 Média, F-02 e F-14 a F-18 Baixa. F-10, F-12 e F-03 não tiveram severidade confirmada na leitura.
+
+| ID | Arquivo:linha (PDF) | Descrição | Status |
+|----|---------------------|-----------|--------|
+| F-01 | app/routes/app/membros._index.tsx:84-91 | KPIs globais para DISCIPULADOR/LIDER_MINISTERIO (count sem where) | Reportado no PDF |
+| F-02 | app/routes/api/search.ts:16-46 | /api/search sem escopo por cargo | Reportado no PDF |
+| F-03 | app/routes/public/recuperar-senha.tsx:24-62 | Reset de senha com verificação por `includes(nome)` e sem token | Reportado no PDF |
+| F-04 | app/routes/public/login.tsx:56-61 | clientIP vindo do body permite bypass do rate limit | Reportado no PDF |
+| F-05 | app/routes/app/ministerios.$id.tsx:65-91 | Loader sem RBAC | Reportado no PDF |
+| F-06 | app/routes/app/financeiro.transferencias.$id.tsx:40-58 | Achado de RBAC/escopo (detalhe no PDF) | Reportado no PDF |
+| F-07 | app/routes/app/financeiro.lancamentos.$id.tsx:60-93 | Achado de RBAC/escopo (detalhe no PDF) | Reportado no PDF |
+| F-08 | app/routes/app/financeiro.caixas.$id.tsx:57-129 | Achado de RBAC/escopo (detalhe no PDF) | Reportado no PDF |
+| F-09 | .env.development:1-5 | Segredo versionado no git | Reportado no PDF |
+| F-10 | .env:1-10 | Senha e chaves S3 reais no filesystem | Reportado no PDF |
+| F-11 | prisma/seed.ts:25, 79, 103, 127, 150, 228 | Fallback `admin123` e senhas de demo | Reportado no PDF |
+| F-12 | .env:14-22 | TLS com rejectUnauthorized=false | Reportado no PDF |
+| F-13 | app/lib/session.server.ts; local-signed-url.server.ts | Fallbacks hardcoded para SESSION_SECRET e HMAC | Reportado no PDF |
+| F-14 | .env.example:15-16 | Placeholders com prefixo real | Reportado no PDF |
+| F-15 | app/routes/api/uploads.ts:165-194 | errorDetails completo em log (S3 bucket, endpoint, key) | Reportado no PDF |
+| F-16 | renderConvitePreview | Falta de testes com payloads XSS | Reportado no PDF |
+| F-17 | (global) | Sem lib de sanitização HTML | Reportado no PDF |
+| F-18 | app/lib/storage/worker.server.ts:55, 287, 335 | Strings não sanitizadas antes de log (CRLF, ANSI) | Reportado no PDF |
+
+Nota: a linha do PDF para F-06, F-07, F-08 e F-09 usa o arquivo como título. Os trechos de descrição não foram lidos em detalhe.
+
+## Ambiguidades a confirmar antes de codificar
+- M2, M3, M4 e M5 aparecem em mais de uma fase com descrições diferentes.
+- M14 e B2 não têm descrição no brief.
+- Severidade do brief para B-items e M-items foi inferida pela letra.
+- IDs do brief e IDs F-xx do PDF são sistemas separados. Não foram mesclados.
+
+## Technical Decisions
+| Decision | Rationale |
+|----------|-----------|
+| Achados do brief e do PDF ficam em tabelas separadas | Numerações diferentes; mesclar geraria erro de rastreio |
+| Status "não reverificado" para todos os achados | Nenhum achado foi confirmado no código nesta sessão |
+| Fase 9 bloqueada por decisão do usuário | Matriz x código é decisão de produto |
+
+## Issues Encountered
+| Issue | Resolution |
+|-------|------------|
+| IDs do brief não existem no workspace | Registrados do brief e marcados como não reverificados |
+| PDF usa outra numeração (F-01 a F-18) | Registrado como fonte separada |
+| Fase 6 e Fase 8 usam M4 | Marcado para confirmação |
+
+## Resources
+- docs/security-audit/relatorio-auditoria-seguranca.pdf
+- /tmp/auditoria.txt (texto extraído com pdftotext -layout)
+- task_plan.md
+
+---
+
+# Fase 1 — Módulo de data e semântica de fuso (executada)
+
+## Task 1 — `app/lib/date.ts` criado
+
+Módulo isomórfico, sem sufixo, porque services e componentes consomem as mesmas
+funções. Nenhuma função lê o fuso do processo.
+
+| Função | Semântica |
+|---|---|
+| `todayInSaoPaulo(now?)` | Dia corrente em `America/Sao_Paulo`, `YYYY-MM-DD` |
+| `toUtcDayStart(iso)` | `00:00:00.000Z` do dia |
+| `toUtcDayEnd(iso)` | `23:59:59.999Z` do dia |
+| `toIsoCalendarDate(date)` | `YYYY-MM-DD` lido em UTC |
+| `formatCalendarDateBR(date)` | `DD/MM/AAAA` com `timeZone: "UTC"` |
+| `formatInstantBR(date)` | `DD/MM/AAAA HH:mm` em `America/Sao_Paulo` |
+
+`parseIso` rejeita dia inexistente (`2025-02-30`) comparando as partes de volta,
+porque `Date.UTC` normaliza em silêncio.
+
+**Verificação:** 17 testes em `app/lib/date.test.ts`, verdes com `TZ=UTC`,
+`TZ=America/Sao_Paulo` e `TZ=Asia/Tokyo` (controle de sinal oposto). Falhavam
+antes da implementação (módulo inexistente), conforme TDD.
+
+## Task 2 — Inspeção read-only do que está gravado
+
+Feita com o CLI `sqlite3` em modo `-readonly` contra `dev.db`. Não usei o
+singleton `prisma.server`, porque importá-lo dispara o worker de storage
+(`app/lib/storage/startup.server.ts:28`), que é efeito colateral indesejado numa
+inspeção.
+
+**Armazenamento:** Prisma grava `DateTime` como TEXT ISO, exemplo
+`2024-05-10T03:00:00.000+00:00`.
+
+| Campo | Total | Preenchidos | Fora de meia-noite UTC |
+|---|---:|---:|---:|
+| `lancamentos.dataCompetencia` | 547 | 547 | **546** |
+| `membros.dataConversao` | 9 | 7 | 0 |
+| `membros.dataBatismo` | 9 | 6 | 0 |
+| `membros.dataNascimento` | 9 | 8 | 0 |
+| `itens_estoque.dataAquisicao` | 8 | 0 | 0 |
+| `itens_estoque.fimGarantia` | 8 | 0 | 0 |
+
+Distribuição das horas em `dataCompetencia`: 546 registros em `03:00:00.000` e
+1 em `00:00:00.000`.
+
+**Interpretação.** `03:00:00.000Z` é exatamente meia-noite em São Paulo (UTC-3).
+O seed gravou meia-noite local convertida para UTC. Os campos de `membros` já
+estão em meia-noite UTC, e os de `itens_estoque` estão vazios.
+
+**Migração é necessária para correção? Não.** Lido com `timeZone: "UTC"`,
+`2024-05-10T03:00:00.000Z` formata como 10/05/2024, que é o dia correto. E o
+filtro novo cobre o valor: `toUtcDayStart` dá `00:00:00.000Z` (≤ 03:00) e
+`toUtcDayEnd` dá `23:59:59.999Z` (≥ 03:00). Os 546 registros entram no período
+certo e exibem o dia certo sem nenhuma alteração de dado.
+
+## Achado novo (alto) — `dataCompetencia` tem `@default(now())`
+
+`prisma/schema.prisma:311` declara `dataCompetencia DateTime @default(now())`.
+Isso grava o **instante** da criação num campo que a convenção trata como data
+de calendário. Um lançamento criado entre `00:00Z` e `03:00Z` recebe um
+`dataCompetencia` cujo dia UTC está **um dia à frente** do dia em São Paulo.
+Em São Paulo isso corresponde à janela das 21:00 às 23:59, que é horário de
+culto, então o caso não é hipotético.
+
+Corrigir trocando o default por atribuição explícita de
+`toUtcDayStart(todayInSaoPaulo())` na criação do lançamento. Enquanto o
+`@default(now())` existir, qualquer lançamento criado nessa janela nasce com a
+data errada, e migrar os 546 registros antigos não impede novos casos.
+
+## Achado novo (médio) — dois bancos SQLite divergentes
+
+Existem `dev.db` (733 KB, com todas as tabelas, inclusive `jobs`) e
+`prisma/dev.db` (20 KB). Ao rodar um script com `tsx`, o worker de storage
+falhou com `P2021 no such table: main.jobs`, ou seja, apontou para o banco
+pequeno. O `.env` define
+`DATABASE_URL="file:/home/kingdev/Documentos/igreja_conect/dev.db"`, então algum
+caminho de carregamento de env resolve diferente. Vale confirmar qual banco o
+`npm run dev` usa antes de qualquer migração.
+
+## Achado novo (baixo) — `format-date.ts` usa getters locais
+
+`app/lib/format-date.ts`, no ramo de mais de 30 dias, usa `date.getDate()`,
+`getMonth()` e `getFullYear()`, que leem o fuso do processo. Entra na varredura
+da Task 9.
+
+## Linha de base da suíte (HEAD `e92d6e49`, antes da Fase 2)
+
+`npm test`: **22 arquivos falhando, 74 testes falhando**, 1118 passando, 1 pulado,
+de 1193. Duração 112 s.
+
+`git status` mostra que esta sessão só adicionou arquivos novos
+(`app/lib/date.ts`, `app/lib/date.test.ts`, `scripts/check-date-storage.ts` e os
+três de planejamento) e **não modificou nenhum arquivo rastreado**. Logo, as 74
+falhas são pré-existentes no HEAD.
+
+19 arquivos identificados na saída (os outros 3 não imprimiram o cabeçalho):
+
+```
+app/components/CardMembro.test.tsx
+app/components/ConfigAcolhimentoCard.test.tsx
+app/components/financeiro.transferencia.test.tsx
+app/components/FormConfigAcolhimento.test.tsx
+app/components/FormLogin.test.tsx
+app/components/FormMembro.test.tsx
+app/components/KpiSaldoTotal.test.tsx
+app/components/Pagination.test.tsx
+app/components/TabFidelidadeFinanceira.test.tsx
+app/components/TabsMembro.test.tsx
+app/components/TopbarAutenticada.test.tsx
+app/components/UltimasMovimentacoes.test.tsx
+app/components/_old/CardSaldoCaixa.test.tsx
+app/lib/discipleship.server.test.ts
+app/lib/members.server.test.ts
+app/lib/transferencias.server.test.ts
+app/routes/app/estoque.test.tsx
+prisma/seed.test.ts
+tests/debug_ministerio.test.ts
+```
+
+As causas são variadas, não um único problema de configuração:
+
+| Causa observada | Ocorrências |
+|---|---|
+| `BusinessRuleError: Este membro não está marcado como discipulador` | 5 |
+| `AssertionError: expected [Function] to throw error matching /loop\|circular\|ciclo/i` | 2 |
+| `AssertionError: promise resolved "DataWithResponseInit" instead of rejecting` | 2 |
+| `PrismaClientKnownRequestError` | 2 |
+| `expected '<div class="p-6 bg-warning-soft…' to contain 'role="note"'` | 2 |
+
+Observações que importam para as fases seguintes:
+
+- `app/lib/discipleship.server.test.ts`, `members.server.test.ts` e
+  `transferencias.server.test.ts` são exatamente os alvos das Fases 5, 4 e 9.
+  Os testes de anti-loop já falham hoje, então o comportamento precisa ser
+  confirmado antes de alterar o service.
+- `app/components/_old/CardSaldoCaixa.test.tsx` falha numa pasta marcada como
+  legada no AGENTS.md. Candidata a remoção na Fase 13.
+- O HEAD é `e92d6e49 fix(financeiro): permite saldo negativo no caixa, fallback
+  de erro e melhorias de UX/UI`, ou seja, o saldo negativo (item A4, Fase 7) foi
+  introduzido deliberadamente como correção. Confirmar a intenção com o usuário
+  antes de reverter.
+
+## Fase 2 (investigação) — Causa-raiz das falhas nos 3 services
+
+Os três arquivos de service falham por **teste defasado ou mal construído**, não
+por bug no código de produção. Isso muda o risco das Fases 6, 8 e 11, que
+dependiam desses testes como rede de segurança.
+
+### Grupo 1 — `discipleship.server.test.ts` (7 testes)
+
+`app/lib/discipleship.server.ts:145` passou a exigir a flag `isDiscipulador` no
+alvo:
+
+```
+if (!alvo.isDiscipulador) {
+  throw new BusinessRuleError("Este membro não está marcado como discipulador...")
+}
+```
+
+Introduzido em `4faa6db2 update`, que alterou `discipleship.server.ts` (10
+linhas) e `discipleship.server.test.ts` (40 linhas), mas **nenhuma fixture do
+teste define `isDiscipulador`** (grep por `isDiscipulador` no arquivo de teste:
+zero ocorrências). Todos os 7 testes criam o discipulador sem a flag e batem na
+exceção antes de chegar na regra que pretendem verificar.
+
+Testes afetados: boundary 12, boundary 13, loop A→B→A, loop profundo
+A→B→C→A, happy path, re-atribuição, re-atribuição sem contar no limite,
+e a estrutura completa de `getDiscipuladoData`.
+
+**A regra não está documentada.** `grep -rn "isDiscipulador\|flag de discipulador"
+docs/` não retorna nada. RN-MEM-04 não menciona a flag. Decisão pendente: a regra
+fica (e os testes passam a setar a flag) ou a regra é indevida (e sai do service).
+
+### Grupo 2 — `members.server.test.ts` (1 teste)
+
+"VISITANTE com config MINISTERIO: cria alerta + N destinatários", linha 317:
+`expected [] to have a length of 1`.
+
+O teste consulta assim:
+
+```
+where: { destinatarios: { some: { membroId: created.id } } }
+```
+
+Ou seja, procura alertas cujos **destinatários** incluam o id do visitante. Mas
+`criarAlertaVisitante` (`app/lib/alerts.server.ts:258-262`) monta
+`destinatarioIds` a partir de `ministerioMembro.findMany`, isto é, os membros do
+ministério responsável (m1 e m2). O visitante nunca é destinatário do próprio
+alerta de acolhimento, por design.
+
+**O teste está errado, o service está certo.** A consulta deveria filtrar pela
+referência do alerta ao visitante, ou simplesmente conferir que há 1 alerta com
+2 destinatários. `members.server.test.ts` não foi tocado por `4faa6db2`, que
+mudou 183 linhas de `members.server.ts`.
+
+### Grupo 3 — `transferencias.server.test.ts` (1 teste)
+
+"mock falha na 2a mutacao (criacao ENTRADA) → rollback TOTAL", linha 577:
+`expected null not to be null`.
+
+O mock incrementa `mutationCount` dentro de `mockImplementation` de
+`prisma.$transaction`, então conta **chamadas de `$transaction`**, não mutações
+internas. Os comentários do teste afirmam que os contadores 1 a 5 mapeiam para
+`TransferenciaCaixa.create`, dois `findUniqueOrThrow` e dois `lancamento.create`,
+o que não corresponde ao código. Como `transferirEntreCaixa` chama `$transaction`
+uma única vez, `mutationCount` chega a 1 e nunca a 5. A falha injetada jamais
+dispara, nenhum erro é lançado e `caught` fica nulo.
+
+**O teste nunca exercitou rollback.** A intenção é válida e importante para a
+Fase 11 (concorrência e transações), mas o mecanismo precisa ser refeito: injetar
+a falha dentro do callback da transação, não na contagem de chamadas externas.
+
+## Fase 2 — Bugs reais de código descobertos pela reparação da suíte
+
+A investigação dos testes achou **cinco defeitos no código de produção**, não só
+testes defasados. Dois são graves.
+
+### CRÍTICO — Nenhuma movimentação de estoque funcionava
+
+`criarMovimentacao` (`app/lib/movimentacao.server.ts:61`) passava o `input`
+inteiro para `MovimentacaoCreateSchema.parse()`. O schema é `.strict()` e tem
+exatamente três chaves (`quantidade`, `nomeRetirante`, `justificativa`), mas a
+própria assinatura da função (`:53-55`) declara `MovimentacaoCreateInput &
+{ itemId: string }`. O `itemId` virava `unrecognized_keys`, o Zod lançava, e o
+`catch` devolvia `Response(422)`.
+
+Os dois chamadores batiam nisso: `estoque._index.tsx:170` e
+`estoque.$id.movimentar.tsx:49`. **Entrada e saída de estoque estavam quebradas
+no app inteiro**, não só no teste. Introduzido em `82a130e3`.
+
+Corrigido extraindo só os campos do schema, já que `itemId` é identidade de
+rota, não payload.
+
+### ALTO — Erro de regra de negócio virava página de erro
+
+`estoque._index.tsx` fazia `if (err instanceof Response) throw err` no `catch`
+da movimentação. Então "Saldo insuficiente. Disponível: N un." (409) e "item é
+PATRIMONIO" (400) subiam para o ErrorBoundary em vez de aparecer no formulário.
+
+Corrigido: 401 e 403 continuam subindo (são autorização), e 400/409/422 viram
+erro inline. **É o mesmo padrão que a Fase 10 precisa aplicar em
+`membros.novo.tsx` e `membros.$id.tipo.tsx`.**
+
+### MÉDIO — Data deslocada um dia em UltimasMovimentacoes
+
+`UltimasMovimentacoes.tsx:65-69` usava `date.getDate()` e `date.getMonth()`,
+que leem o fuso do processo, num campo de data de calendário. `2026-06-01`
+renderizava `31/05` em qualquer fuso negativo. Corrigido para getters UTC,
+conforme a convenção da Fase 1. `CardMembro.tsx:98-103` já fazia certo com
+`timeZone: "UTC"`, então o código era inconsistente consigo mesmo.
+
+### MÉDIO — CardFidelidade quebrava com `undefined`
+
+`CardFidelidade.tsx:74` testava `if (data === null)`, então `undefined` passava
+pelo guard e `data.totalCentavos` (`:88`) lançava. O router engolia o erro e a
+aba renderizava vazia. Corrigido para `if (!data)`.
+
+### MÉDIO — Login sem o alvo do skip link
+
+`FormLogin.tsx:202` perdeu `id="main-content"` no redesenho (`07e19ee6`), apesar
+do próprio cabeçalho do arquivo (`:6,16`) documentar o contrato.
+`id="main-content"` é convenção do projeto: está em `public/index.tsx:49`,
+`convite.$token.tsx:103`, `recuperar-senha.tsx:303`, `config.acolhimento.tsx:130`
+e no dashboard. Duas páginas públicas têm "Pular para o conteúdo" apontando para
+`#main-content`. Restaurado.
+
+**Pendência relacionada (Fase 15):** a página de login não renderiza skip link,
+ao contrário de `convite` e `recuperar-senha`. Falta de consistência de
+acessibilidade entre páginas públicas.
+
+### MÉDIO — `resetTestDb` desatualizado
+
+`tests/helpers/db.ts:39` tinha lista fixa de tabelas que saiu de sincronia com o
+schema: referenciava `config_acolhimento`, que não existe (o nome real é
+`configuracoes_gerais`), e ignorava 16 das 28 tabelas. Qualquer uso do helper
+quebrava com `no such table`.
+
+Reescrito para ler de `sqlite_master` com `PRAGMA foreign_keys = OFF`, o que o
+torna independente de ordem de dependência e imune a novo drift de schema.
+
+## Fase 2 — Achados que ficaram como pendência, não corrigidos
+
+| Item | Local | Por quê |
+|---|---|---|
+| Seed duplica lançamentos | `prisma/seed.ts:463,482` | Usa `create`, não `upsert`, então rodar o seed duas vezes duplica lançamentos. O ADMIN é idempotente, os lançamentos não. |
+| Card mobile perdeu dados | `CardMembro.tsx:11-12` versus `:136-160` | As props `discipulador` e `ministerios` continuam no tipo mas não são renderizadas desde `9899972e`. Ou a prop sai, ou o dado volta à tela. |
+| Agrupamento semântico ausente | `FormConfigAcolhimento.tsx` | O grupo de rádio deixou de usar `<fieldset>`/`<legend>` no redesenho. |
+| `role="note"` removido | `ConfigAcolhimentoCard.tsx:37`, `FormConfigAcolhimento.tsx:56` | Os avisos deixaram de ser `<InfoBox role="note">` e viraram `div` com token de warning. Perda de semântica para leitor de tela. |
+| `createRoutesStub` + `loader` não funciona em SSR | padrão de teste | O render síncrono de `renderToString` acontece antes da promessa do loader, e o resultado vem vazio. Todos os testes de rota que passam injetam `loaderData` como prop. Vale documentar em GUIDELINES. |
+
+---
+
+# Fase 3 — Normalização de `dataCompetencia`
+
+## Qual banco o `npm run dev` usa (dúvida aberta desde a Fase 1)
+
+`app/db/prisma.server.ts:25` tem `process.env.DATABASE_URL ?? "file:./prisma/dev.db"`.
+O `tsx` **não** carrega `.env`, ao contrário do Vite usado por `npm run dev`.
+Então:
+
+| Como roda | Banco usado |
+|---|---|
+| `npm run dev` (Vite carrega `.env`) | `/home/.../dev.db` — 733 KB, o real |
+| `tsx scripts/*.ts` sem `dotenv/config` | `./prisma/dev.db` — 20 KB, resíduo |
+
+O `prisma/dev.db` é artefato de execuções sem `.env`. A inspeção da Fase 1 usou
+o banco certo.
+
+## ALTO — `npm run db:backup` fazia backup do banco errado
+
+`scripts/backup-db.ts:4` repetia o mesmo fallback sem importar dotenv, então
+copiava o `prisma/dev.db` de 20 KB em vez do banco real.
+
+Pior: quando o caminho não existe, o script imprime "nada para fazer backup" e
+**sai com código 0**. Num pipeline, `db:backup && migrate` seguiria sem backup
+nenhum e sem sinal de erro.
+
+Corrigido: `import "dotenv/config"`, aviso explícito quando `DATABASE_URL` não
+está definida, e o log agora informa caminho de origem e tamanho em bytes. O
+exit 0 na ausência do banco foi mantido de propósito, porque o primeiro deploy
+roda sem banco, mas a mensagem passou a dizer qual caminho foi tentado.
+
+## Três pontos gravavam instante em campo de data de calendário
+
+| Local | Antes | Depois |
+|---|---|---|
+| `prisma/schema.prisma:311` | `@default(now())` | removido; valor explícito obrigatório |
+| `app/lib/schemas/transferencias.ts:43` | `z.coerce.date().default(() => new Date())` | `calendarDate().default(todayAsCalendarDate)` |
+| `app/lib/requisicaoCompra.server.ts:311` | `dataCompetencia: new Date()` | `todayAsCalendarDate()` |
+
+`app/lib/schemas/lancamentos.ts:59` usava `z.coerce.date()`, que já produzia
+meia-noite UTC para `YYYY-MM-DD`, mas aceitaria um instante completo numa
+requisição forjada. Passou a usar `calendarDate()` também.
+
+## Decisão de design: idempotência vence a ambiguidade de 1 ms
+
+`calendarDate()` precisa decidir o que é um `Date` em `00:00:00.000Z` exato:
+data de calendário já normalizada, ou instante que em São Paulo é o dia anterior
+às 21:00? As duas leituras são válidas.
+
+Escolhi tratar como já normalizado. Sem isso o schema não é idempotente, e
+revalidar um valor lido do banco empurraria a data um dia para trás a cada
+passagem. O custo é uma janela de 1 milissegundo: um instante exatamente na
+meia-noite UTC é lido como o dia UTC. Revalidar dado gravado é operação
+frequente; uma transação no milissegundo exato da virada não é.
+
+Um teste trava essa decisão (`calendar-date.test.ts`, "é idempotente").
+
+## Migração aplicada
+
+`prisma/migrations/20261220220000_normalize_data_competencia_utc_midnight/`
+
+Validada numa cópia antes de tocar no banco real, inclusive rodando duas vezes
+para provar idempotência. Resultado medido:
+
+| | Antes | Depois |
+|---|---:|---:|
+| `00:00:00.000` | 1 | **547** |
+| `03:00:00.000` | 546 | 0 |
+
+Dia de São Paulo preservado: a distribuição de `date(dataCompetencia)` depois da
+migração é idêntica à de `date(datetime(dataCompetencia,'-3 hours'))` no backup.
+Dois backups feitos antes de aplicar.
+
+## ALTO — Drift de migração bloqueia `prisma migrate dev`
+
+`npx prisma migrate dev` recusa rodar e propõe **resetar o banco**, perdendo
+todos os dados. Não executei.
+
+Causa exata: `prisma/migrations/20260725205316_add_ministerio_to_culto/migration.sql`
+reconstrói a tabela `cultos` **sem** a coluna `executado`, mas tanto o banco
+(`"executado" BOOLEAN NOT NULL DEFAULT false`) quanto `prisma/schema.prisma`
+(`executado Boolean @default(false)`) a possuem. Alguém aplicou a mudança com
+`prisma db push` sem gerar migration.
+
+Contornei com `prisma migrate deploy`, que aplica migrations pendentes sem
+checar drift. **Mas `migrate dev` segue quebrado para qualquer mudança futura
+de schema**, o que afeta as Fases 8, 11 e 13.
+
+Correção esperada: gerar uma migration que adiciona `executado` e marcá-la como
+já aplicada com `prisma migrate resolve --applied`, já que a coluna existe no
+banco. Precisa de decisão, por mexer no histórico de migrations.
+
+## Pendência — `DEFAULT CURRENT_TIMESTAMP` continua no banco
+
+`lancamentos.dataCompetencia` ainda tem `DEFAULT CURRENT_TIMESTAMP` no SQLite.
+Removê-lo exige reconstruir a tabela, e não se justifica: como todo insert
+informa a coluna, o default nunca dispara. Fica para depois de resolver o drift.
+
+## Fase 3 — Drift de `cultos` resolvido
+
+`20261220230000_add_executado_to_culto` adiciona a coluna e foi marcada como
+aplicada com `prisma migrate resolve --applied`, já que o `db push` anterior já
+a havia criado no banco. Em banco novo, que replica o histórico, a migration
+executa normalmente.
+
+Depois disso, `prisma migrate status` responde "Database schema is up to date!"
+e `prisma migrate dev` voltou a funcionar sem exigir reset.
+
+**Efeito colateral útil:** ao verificar se o drift tinha sumido, o
+`migrate dev --create-only` gerou exatamente a DDL que eu havia adiado — a
+remoção do `DEFAULT CURRENT_TIMESTAMP` via reconstrução da tabela. Com o drift
+fora do caminho, apliquei de verdade em vez de deixar o default órfão.
+Renomeei de `verificacao_drift` para `remove_default_data_competencia`, porque
+o nome gerado era enganoso.
+
+Verificado após a reconstrução: 547 linhas preservadas,
+`"dataCompetencia" DATETIME NOT NULL` sem default, todas as horas em
+`00:00:00.000`, índice `lancamentos_transferenciaGrupoId_idx` recriado.
+
+## Pendência — causa raiz do banco duplicado continua
+
+`app/db/prisma.server.ts:25` mantém
+`process.env.DATABASE_URL ?? "file:./prisma/dev.db"`. Esse fallback silencioso
+recria o arquivo sempre que alguém roda um script com `tsx` sem
+`dotenv/config`. Apagar o resíduo tratou o sintoma, não a causa.
+
+Não alterei porque a seleção do `test.db` nos testes depende desse caminho.
+Avaliar na Fase 15, que é a revisão de configuração.
+
+---
+
+# Fase 4 — Filtro do relatório customizado
+
+## Os quatro defeitos, confirmados e corrigidos
+
+| Defeito | Onde | Correção |
+|---|---|---|
+| Nenhum botão de submit | `<Form method="get">` abria em ~233 e fechava em ~392 | Botão "Aplicar filtros" + link "Limpar" |
+| Sentinel `"all"` zerava o resultado | 4 selects + loader + service | `value=""`; `"all"` legado tratado como ausente |
+| Select de Status decorativo | tinha `name`, ninguém lia | Lido ponta a ponta; opções vêm do enum |
+| Input de Membro sem `name` | nunca ia na querystring | `name="membro"`, busca em membro **e** beneficiário |
+
+## Decisões de implementação
+
+**Parser único.** `parseFiltrosCustomizado` em `app/lib/schemas/relatorios.ts` é
+consumido pelo loader e pela action de CSV. Antes cada lado montava os filtros
+por conta própria, então tela e arquivo podiam divergir silenciosamente.
+
+**Nunca lança.** Parâmetro inválido cai no default ou vira `undefined`. Um
+relatório é leitura: uma URL adulterada deve devolver dados, não derrubar a
+página. Também inverte período digitado ao contrário, em vez de devolver vazio.
+
+**Busca em duas frentes.** Uma saída não tem membro vinculado, tem
+`beneficiario`. O campo único da UI ("Membro / Fornecedor") precisa alcançar os
+dois, então o `where` usa `OR`.
+
+**KPIs fora do formulário.** São resultado, não entrada. Dentro do `<Form>`,
+qualquer botão futuro ali dispararia o filtro.
+
+## MÉDIO — Ramo morto no CSV sobrescrevia filtro do usuário
+
+`exportarLancamentosCSV` tinha:
+
+```
+if (user.cargo === "SECRETARIO") { where.categoria = { not: "DIZIMO" }; }
+```
+
+Dois problemas. É **código morto**: `RELATORIOS_CARGOS` (`rbac.server.ts:213`)
+não inclui SECRETARIO, então ninguém com esse cargo chega à exportação. E
+**sobrescreve** a categoria escolhida pelo usuário, mesmo padrão do item B1 da
+auditoria (`lancamentos.server.ts:267-272`). Removido, com nota explicando por
+que não há filtro de dízimo aqui.
+
+O CSV também ordenava `asc` enquanto a tela ordenava `desc`, e faltava a coluna
+`beneficiario`. Ambos alinhados.
+
+## Nota de honestidade sobre o TDD desta fase
+
+O TDD de verdade foi no parser: `relatorios.test.ts` falhou antes do módulo
+existir. O teste de rota foi escrito **depois** da correção, então é verificação,
+não ciclo vermelho-verde.
+
+Pior: a Fase 3 normalizou todos os registros para meia-noite UTC, o que
+**mascara** o bug do `lte: dataFim`. Com todo valor em meia-noite, o `lte` em
+meia-noite não exclui ninguém.
+
+Para não ficar no achismo, adicionei um caso que grava hora direto no banco,
+contornando o schema, e provei a correção revertendo `toUtcDayEnd` para
+`toUtcDayStart`: o teste falha, restaurando passa. `toUtcDayEnd` é defesa para
+registro legado e para qualquer valor que escape da normalização.
+
+A rota não tinha nenhum teste antes desta fase. Agora tem 14.

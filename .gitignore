@@ -10,6 +10,8 @@
 /generated/prisma
 /prisma/dev.db
 /prisma/backups/
+# Dumps do banco gerados por `npm run db:backup` — contêm dados reais.
+/backups/
 /dev.db
 
 # Tests

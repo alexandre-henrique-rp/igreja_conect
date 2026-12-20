@@ -1,0 +1,236 @@
+# Task Plan: Corrigir bugs verificados do Igreja Conect por severidade
+
+## Goal
+Corrigir os bugs da auditoria do Igreja Conect (RR7 + Prisma + SQLite), em ordem de severidade e depois os itens de frontend/CSS, com cada fase entregando um incremento funcional e testável, escrevendo o teste que falha antes da correção (TDD).
+
+## Next Step
+Fase 5, Task 8: propagar os helpers de data para DRE, Balancete e Fluxo de Caixa (loaders, actions de CSV e os `toISOString` em `relatorios.server.ts:96-97, 270, 279, 292-293`), com teste de lançamento de borda em cada relatório.
+
+## Current Phase
+Phase 5
+
+## Phases
+
+### Phase 1: Módulo de data e semântica de fuso (America/Sao_Paulo)
+- [x] Criar `app/lib/date.ts` isomórfico (sem sufixo: services e componentes consomem)
+- [x] `todayInSaoPaulo()` devolve `YYYY-MM-DD` via `Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" })`
+- [x] `toUtcDayStart(iso)` e `toUtcDayEnd(iso)` com `Date.UTC`, 00:00:00.000 e 23:59:59.999
+- [x] `formatCalendarDateBR(date)` com `timeZone: "UTC"`; `formatInstantBR(date)` com `timeZone: "America/Sao_Paulo"`
+- [x] Nenhuma função lê o fuso do processo
+- [x] Testes (falham antes): 17 testes verdes com `TZ=UTC`, `TZ=America/Sao_Paulo` e `TZ=Asia/Tokyo`
+- [x] Extra: `toIsoCalendarDate` e `parseIso` (rejeita dia inexistente, que `Date.UTC` normalizaria em silêncio)
+- [x] Task 2: inspeção read-only via `sqlite3 -readonly` (o singleton Prisma dispara o worker de storage)
+- [x] Resultado: 546 de 547 `dataCompetencia` em `03:00:00.000Z` (meia-noite de São Paulo); campos de `membros` já conformes
+- [x] PARADO e reportado: migração não é necessária para correção, mas há decisão pendente de normalização
+- [x] Demo: suíte roda em três fusos e passa igual; contagem por campo em findings.md
+- **Status:** complete
+
+
+### Phase 2: Reparar a linha de base da suíte de testes
+- [x] Rodar `npm test` e registrar a linha de base: 22 arquivos e 74 testes falhando de 1193 (HEAD `e92d6e49`)
+- [x] Confirmar por `git status` que as falhas são pré-existentes, não introduzidas nesta sessão
+- [x] Diagnosticar os 3 services: os três falham por teste defasado, não por bug de código
+- [x] DECISÃO: regra `isDiscipulador` mantida e documentada em RN-MEM-04
+- [x] Corrigidas as fixtures de `discipleship.server.test.ts` (opção `isDiscipulador` no helper)
+- [x] Corrigida a consulta de `members.server.test.ts` (procurava o visitante entre os próprios destinatários)
+- [x] Refeito o mock de rollback de `transferencias.server.test.ts` (proxy no client da transação; antes nunca injetava falha)
+- [x] Diagnosticados e corrigidos os 16 arquivos de componente e rota, mais 4 que não constavam na contagem inicial
+- [x] DECISÃO: `app/components/_old/` removida inteira (20 arquivos) e `tests/debug_ministerio.test.ts` removido
+- [x] DECISÃO: guard do `Pagination` restaurado; navegação some com 1 página, contagem permanece
+- [x] DECISÃO: `ADMIN_EMAIL` e `ADMIN_PASSWORD` fixados em `tests/setup.ts`
+- [x] Corrigidos 8 defeitos reais de código (ver findings.md), incluindo movimentação de estoque 100% quebrada
+- [x] Demo: `npm test` verde — 108 arquivos, 1154 testes, 0 falhas, 144s
+- **Status:** complete
+
+
+### Phase 3: Normalizar `dataCompetencia` e remover o `@default(now())`
+- [x] `@default(now())` removido do schema Prisma e do banco (migration `20261220215211_remove_default_data_competencia`)
+- [x] `calendarDate()` e `todayAsCalendarDate()` criados em `app/lib/schemas/calendar-date.ts`, com 9 testes em 3 fusos
+- [x] Três pontos que gravavam instante corrigidos: schema de lançamentos, schema de transferências e `requisicaoCompra.server.ts`
+- [x] Migração `20261220220000_normalize_data_competencia_utc_midnight` aplicada: 546 → 0 registros fora do padrão
+- [x] Banco do `npm run dev` confirmado: `dev.db` (733 KB). O `prisma/dev.db` era resíduo de `tsx` sem `.env`, arquivado e removido
+- [x] 4 backups feitos antes das escritas; migração validada em cópia com 2 execuções (idempotente)
+- [x] Dia de São Paulo preservado: distribuição por dia idêntica ao backup convertido
+- [x] Corrigido `scripts/backup-db.ts`, que fazia backup do banco errado e saía com código 0 sem backup
+- [x] Drift de `cultos` resolvido (migration `20261220230000_add_executado_to_culto` + `migrate resolve`); `migrate dev` voltou a funcionar
+- [x] Desempate por `createdAt` em 5 consultas: data de calendário não distingue lançamentos do mesmo dia
+- [x] Demo: `npm test` verde — 109 arquivos, 1163 testes; 547 lançamentos em `00:00:00.000`
+- **Status:** complete
+
+
+### Phase 4: Filtro do relatório customizado
+- [x] Task 3: helpers de data aplicados na rota e em `getRelatorioCustomizado`; mês corrente de `todayInSaoPaulo()`
+- [x] Task 3: `dataCompetencia` formatada com `formatCalendarDateBR`; fim de período em `23:59:59.999`
+- [x] Task 4: `parseFiltrosCustomizado` criado em `app/lib/schemas/relatorios.ts`, nunca lança, 12 testes em 3 fusos
+- [x] Task 4: `value="all"` → `value=""` nos 4 selects; cast `as "ENTRADA" | "SAIDA"` removido; `"all"` legado tratado como ausente
+- [x] Task 4: parser único compartilhado entre loader e action de CSV
+- [x] Task 5: botão "Aplicar filtros" e link "Limpar" adicionados
+- [x] Task 5: grid de KPIs movido para fora do `<Form method="get">`
+- [x] Task 5: campos confirmados no schema — busca cobre `membro.nome` e `beneficiario`
+- [x] Task 5: `name="membro"` adicionado; `membro` e `status` propagados até o `where`
+- [x] Task 6: CSV usa o mesmo parser; nome do arquivo com `todayInSaoPaulo()`; coluna `beneficiario` adicionada; ordenação alinhada com a tela
+- [x] Task 6: injeção de fórmula fechada em `csvEscape` (`=`, `+`, `-`, `@`)
+- [x] Extra: removido ramo `SECRETARIO` do CSV, que era código morto e sobrescrevia a categoria escolhida (item B1)
+- [x] Testes: 14 na rota (antes zero) + 12 no parser; correção do `lte` provada revertendo o helper
+- [x] Demo: `npm test` verde — 111 arquivos, 1189 testes
+- **Status:** complete
+
+
+### Phase 5: Movimentação completa e propagação da data
+- [ ] Task 7: garantir que nenhuma categoria é excluída, inclusive TRANSFERENCIA, e que `CATEGORIAS_LANCAMENTO` cobre o enum
+- [ ] Task 7: teste que trava a ausência de filtro de status implícito e de `take`
+- [ ] Task 7: medir tempo de loader e tamanho do HTML com volume realista, sem mudar o comportamento
+- [ ] Task 8: aplicar helpers em DRE, Balancete e Fluxo de Caixa (loaders, actions de CSV, `getDRE`, `getBalanceteMensal`, `getFluxoCaixa`)
+- [ ] Task 8: corrigir `toISOString` em `relatorios.server.ts:96-97, 270, 279, 292-293`; mês padrão do Balancete vem de `todayInSaoPaulo()`
+- [ ] Task 9: substituir `toISOString().slice(0,10)` em `membros.$id.editar.tsx:57,60,63`, `visitantes.$id.tsx:67-82`, `patrimonio.$id.tsx:64-71`, `FormRetorno.tsx:26,73`
+- [ ] Task 9: registrar a convenção em `docs/GUIDELINES.md` e barrar `toISOString().split("T")` em código novo (lint ou teste)
+- [ ] Testes: lançamento de borda entra nos quatro relatórios; teste de convenção falha se o padrão antigo voltar
+- [ ] Demo: os quatro relatórios mostrando o mesmo lançamento de borda, hoje ausente em todos
+- **Status:** pending
+
+
+### Phase 6: Escalonamento de privilégio crítico (C1)
+- [ ] Criar `assertCanAssignCargo` em `app/lib/rbac.server.ts` (só ADMIN define ADMIN ou PASTOR)
+- [ ] Bloquear alteração de cargo no próprio registro
+- [ ] Chamar a função em `createMembro` e `updateMembro` (`app/lib/members.server.ts` ~282 e ~389)
+- [ ] Remover `cargo` do payload quando o usuário não for ADMIN
+- [ ] Testes: SECRETARIO recebe 403 ao definir cargo=ADMIN no create e no edit, incluindo autoedição
+- [ ] Demo: usuário não-admin não consegue elevar privilégio
+- **Status:** pending
+
+### Phase 7: IDOR e escopo de alta severidade (A1, A2)
+- [ ] A1: `assignDisciple` e `unassignDisciple` (`app/lib/discipleship.server.ts` ~120, ~199) chamam `getMembroById(discipuloId, user)` antes de agir
+- [ ] A2: `app/routes/api/search.ts` ~33 aplica o escopo de `listMembros` e exige cargo não nulo
+- [ ] Testes: DISCIPULADOR não reatribui não-discípulos; busca retorna só membros no escopo
+- [ ] Demo: membro fora do escopo retorna 404
+- **Status:** pending
+
+
+### Phase 8: Aprovação de requisições por cargo (A3)
+- [ ] Criar `assertCanAprovarRequisicao` (ADMIN, FINANCEIRO)
+- [ ] Requisitante não aprova a própria requisição
+- [ ] Aplicar em aprovar, rejeitar e comprar em `app/routes/app/estoque.requisicoes.$id.tsx`
+- [ ] Testes: SECRETARIO não aprova; autoaprovação bloqueada
+- [ ] Demo: fluxo de aprovação segue a matriz de RBAC
+- **Status:** pending
+
+
+### Phase 9: Integridade financeira (A4, A5, B3)
+- [ ] Remover `permitirSaldoNegativo` para SAIDA em `app/lib/lancamentos.server.ts` ~91-97 e revalidar saldo dentro da transação
+- [ ] Regras de categoria por tipo em `app/lib/schemas/lancamentos.ts` ~74-93: DIZIMO só para ENTRADA
+- [ ] Filtrar tipo ENTRADA nas somas de dízimo (B3)
+- [ ] Adicionar `.max()` nos schemas de valor
+- [ ] Testes: saque com saldo insuficiente rejeitado; SAIDA com DIZIMO rejeitada
+- [ ] Demo: saldo nunca fica negativo
+- **Status:** pending
+
+
+### Phase 10: Estoque e LGPD (A6, A8, A9)
+- [ ] `baixaPorPerda` exige id de laudo enviado (RN-EST-05)
+- [ ] Remover `ip` da allowlist de auditoria em `app/lib/audit.server.ts` ~20 e ~80; usar `ipHash`
+- [ ] Bloquear hard-delete de item com movimentações (somente arquivar)
+- [ ] Testes por item
+- [ ] Demo: nenhum IP puro nos logs; item com histórico é arquivado
+- **Status:** pending
+
+
+### Phase 11: Concorrência e transações (A10, M3, M4, M5, M11)
+- [ ] Envolver contagem e atualização de discipulado em `$transaction`
+- [ ] Passar `tx` para `assertSaldoSuficiente` em `transferencias.server.ts` ~93
+- [ ] Usar decrement com checagem em `requisicaoCompra.server.ts` ~325
+- [ ] Idempotência compara hash do payload e trata P2002
+- [ ] `usarConvite` usa `updateMany` com `usedAt: null` e verifica o `count`
+- [ ] Testes com chamadas paralelas
+- [ ] Demo: corrida não ultrapassa limite nem gasta duas vezes
+- **Status:** pending
+
+
+### Phase 12: Roteamento e tratamento de erro (M2, M3, B1)
+- [ ] Registrar `/financeiro/transferencias` em `app/routes.ts`
+- [ ] Trocar `throw Response` por `data(..., {status: 422})` em `membros.novo.tsx` ~67-70 e ~115-118 e em `membros.$id.tipo.tsx`
+- [ ] Status 422 em `membros.$id.tsx` ~229
+- [ ] Mapear códigos Prisma para mensagens de domínio; nunca exibir `error.message` bruto
+- [ ] Testes: erros de validação aparecem no campo; link da sidebar resolve
+- [ ] Demo: formulário mostra erros por campo
+- **Status:** pending
+
+
+### Phase 13: Endurecimento de autenticação (M4 e itens LGPD)
+- [ ] Rate limit e checagem de bloqueio por IP em `app/routes/public/login.tsx` antes da verificação de senha
+- [ ] HMAC para o hash de IP em `audit.server.ts` ~45
+- [ ] `AuditLog` com `onDelete: SetNull` em vez de `Cascade`
+- [ ] Verificar que o loader de `logout.tsx` não limpa a sessão em GET
+- [ ] Testes: força bruta bloqueada; GET em logout é no-op
+- [ ] Demo: logins repetidos com erro são bloqueados
+- **Status:** pending
+
+
+### Phase 14: Alinhamento com regras de negócio (M1, M2, M5, M6, M13, M14, B2)
+- [ ] Decidir matriz x código para escopo de LIDER (exige `ministerioLideranca` na sessão)
+- [ ] Decidir DISCIPULADOR como Cargo
+- [ ] Decidir acesso de SECRETARIO a escalas e dashboard
+- [ ] Decidir entrada de consumo para PASTOR
+- [ ] Requer decisão do usuário antes de codificar
+- [ ] Demo: testes da matriz passam
+- **Status:** pending
+
+
+### Phase 15: Frontend e CSS (médio e baixo)
+- [ ] Trocar cores literais em `CardMembro.tsx` ~53 e ~55 por tokens
+- [ ] Unificar modal no `ds/Modal` (role=dialog, Escape, focus trap) em `ministerios.$id.tsx` ~1038 e ~1069 e em `membros.novo.tsx` ~181-183
+- [ ] Remover regras duplicadas `.empty-illustration` e `.main-area` em `app/app.css`
+- [ ] Trocar topo para `var(--topbar-h)`
+- [ ] Corrigir `lang` para pt-BR nos docs
+- [ ] Confirmar `sidebarCollapsed` em `app.tsx` versus `Sidebar.tsx` antes de alterar
+- [ ] Remover `app/components/_old` se não houver uso
+- [ ] Testes: testes do DS e verificação visual
+- [ ] Demo: modal operável por teclado
+- **Status:** pending
+
+
+### Phase 16: Cobertura restante da auditoria
+- [ ] Auditar patrimônio, escalas, eventos, acolhimento, alertas, storage e serviços de sessão/auth ainda não revisados
+- [ ] Rodar a suíte de testes existente e registrar a linha de base
+- [ ] Demo: relatório de novos achados
+- **Status:** pending
+
+
+### Phase 17: Análise de segurança da aplicação (estática)
+- [ ] RBAC e IDOR em `app/routes/**` e `app/lib/*.server.ts`: cada loader/action chama `assertCan*` ou `requireRole` e aplica escopo ao registro acessado
+- [ ] Validação Zod em todas as fronteiras (rotas e `api/*`), com `.strict()` contra mass-assignment
+- [ ] Upload em `app/lib/storage/` e `app/routes/api/uploads*` (avatar e anexo): checagem de MIME e tamanho, path traversal, expiração de URL assinada em `api/files.$bucket`
+- [ ] Sessão em `app/lib/session.server.ts`: flags do cookie (httpOnly, sameSite, secure), TTL, regeneração no login, invalidação no logout e na troca de cargo
+- [ ] Rate limit e bloqueio de força bruta além do login (convite, busca, endpoints `api/*`)
+- [ ] Headers de segurança e CSP definidos no código da app (`root.tsx`, configuração do React Router, headers em rotas)
+- [ ] Segredos: nenhum segredo literal em `app/**`; `.env.example` contém apenas placeholders; nenhum segredo em logs
+- [ ] Exposição de erros: sem stack trace nem mensagem bruta do Prisma para o cliente
+- [ ] CSRF em todas as rotas e endpoints `api/*` que mutam dados
+- [ ] Revisão de dependências limitada ao que a app importa: versões com vulnerabilidade conhecida apenas a partir de `package.json` e lockfile (somente leitura, sem instalar)
+- [ ] Reconciliar com `docs/security-audit/relatorio-auditoria-seguranca.pdf` (F-01 a F-18): marcar cada um como confirmado, corrigido ou não verificado
+- [ ] Demo: relatório consolidado em `findings.md` com severidade, `arquivo:linha` e status verificado
+- **Status:** pending
+
+
+## Decisions Made
+| Decision | Rationale |
+|----------|-----------|
+| Ordem de severidade definida pelo usuário (C, depois A, M, B, depois frontend/CSS) | Pedido explícito do usuário |
+| Cada fase é um incremento testável com TDD (teste falhando antes da correção) | Pedido explícito do usuário |
+| Fase 12 fica bloqueada até decisão do usuário sobre regras de negócio | Matriz x código é decisão de produto, não correção técnica |
+| Só os arquivos de planejamento são escritos nesta etapa; nenhum código-fonte é alterado | Pedido explícito do usuário |
+| `calendarDate()` trata meia-noite UTC exata como já normalizada | Sem isso o schema não é idempotente e revalidar dado do banco desloca a data um dia; o custo é uma janela de 1 ms |
+| `DEFAULT CURRENT_TIMESTAMP` removido do banco, não só do schema | O drift de `cultos` foi resolvido antes, o que destravou `migrate dev` e permitiu a DDL correta |
+| `prisma/dev.db` arquivado antes de remover | Não era rastreado pelo git, então apagar seria irreversível |
+| Fallback de `DATABASE_URL` em `prisma.server.ts:25` não alterado | Mexer nele afeta a seleção do `test.db`; fica para a Fase 15 |
+| Regra `isDiscipulador` mantida e documentada em RN-MEM-04 | Decisão do usuário; a regra existia no código sem respaldo em doc |
+| `app/components/_old/` e `tests/debug_ministerio.test.ts` removidos | Decisão do usuário; código morto sem import e teste que nunca pôde passar |
+| `Pagination` esconde a navegação mas mantém a contagem de itens | Esconder tudo removia "Exibindo X a Y de N", do qual `membros._index` depende |
+| Lentidão do seed registrada, não corrigida | `prisma/seed.ts` usa `create` individual; mudar isso altera comportamento de produção e precisa de decisão |
+| Escopo dos IDs M2, M3, M4, M5 é ambíguo entre fases (ver findings.md, seção de ambiguidades) | Os IDs aparecem em mais de uma fase com descrições diferentes; confirmar antes de codificar |
+| Análise de segurança restrita à aplicação, estática, sem testes dinâmicos; servidor e infra protegidos pelo dono | Pedido explícito do usuário |
+
+## Errors Encountered
+| Error | Resolution |
+|-------|------------|
+| Os IDs C1, A1–A10, M1–M14 e B1–B3 não aparecem em nenhum arquivo do workspace | Os itens foram registrados a partir do brief do usuário, marcados como não reverificados em findings.md |
+| O relatório em `docs/security-audit/relatorio-auditoria-seguranca.pdf` usa outra numeração (F-01 a F-18, categorias C1–C5) | Registrado em findings.md como fonte separada, sem mesclar IDs |
