@@ -183,8 +183,20 @@ export async function action({ request, context }: Route.ActionArgs) {
         message: "Movimentação registrada com sucesso!",
         intent: "movimentacao",
       };
-    } catch (err: any) {
-      if (err instanceof Response) throw err;
+    } catch (err: unknown) {
+      if (err instanceof Response) {
+        // 401 e 403 são de autorização e devem subir para o ErrorBoundary.
+        // 400, 409 e 422 são regra de negócio (item PATRIMONIO, saldo
+        // insuficiente, item arquivado) e pertencem ao formulário. Relançar
+        // tudo fazia o usuário ver uma página de erro em vez da mensagem.
+        if (err.status === 401 || err.status === 403) throw err;
+        const mensagem = await err.clone().text();
+        return {
+          success: false,
+          error: mensagem || "Não foi possível registrar a movimentação.",
+          intent: "movimentacao",
+        };
+      }
       return {
         success: false,
         error: "Erro ao registrar a movimentação. Tente novamente.",

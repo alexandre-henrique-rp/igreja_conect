@@ -58,7 +58,15 @@ export async function criarMovimentacao(
 
   let parsed: MovimentacaoCreateInput;
   try {
-    parsed = MovimentacaoCreateSchema.parse(input);
+    // `MovimentacaoCreateSchema` é `.strict()` e descreve apenas o payload da
+    // movimentação. `itemId` é identidade (param de rota), não payload, então
+    // passar o `input` inteiro gerava `unrecognized_keys` e derrubava toda
+    // movimentação com 422. Extrai só os campos do schema.
+    parsed = MovimentacaoCreateSchema.parse({
+      quantidade: input.quantidade,
+      nomeRetirante: input.nomeRetirante,
+      justificativa: input.justificativa,
+    });
   } catch (err) {
     if (err instanceof ZodError) {
       throw new Response(err.message, { status: 422 });

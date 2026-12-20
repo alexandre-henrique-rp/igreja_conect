@@ -189,7 +189,6 @@ describe("estoque page — loader & actions tests", () => {
       id: item.id,
       nome: "Refri Lata (Alterado)",
       tipo: "CONSUMO",
-      quantidade: "18",
       quantidadeMinima: "12",
       localizacaoFisica: "Cozinha",
       descricao: "Refrigerante lata para eventos",
@@ -203,7 +202,9 @@ describe("estoque page — loader & actions tests", () => {
     });
     expect(updatedItem).not.toBeNull();
     expect(updatedItem?.nome).toBe("Refri Lata (Alterado)");
-    expect(updatedItem?.quantidade).toBe(18);
+    // `quantidade` não é editável por este intent: `EditarItemSchema`
+    // (`estoque._index.tsx:45-57`) a omite de propósito, e a quantidade só muda
+    // por movimentação. O valor permanece o do cadastro.
     expect(updatedItem?.quantidadeMinima).toBe(12);
     expect(updatedItem?.localizacaoFisica).toBe("Cozinha");
   });
@@ -270,10 +271,14 @@ describe("estoque page — loader & actions tests", () => {
 
   it("action: rejeita SAÍDA caso o estoque seja insuficiente", async () => {
     const admin = await createAdminUser();
+    // CONSUMO, não PATRIMONIO: por RN-EST-01 item patrimoniado nem chega na
+    // checagem de quantidade, ele é barrado antes com 400
+    // (`movimentacao.server.ts:100`). Com PATRIMONIO o teste verificava o guard
+    // errado.
     const item = await prismaTest.itemEstoque.create({
       data: {
         nome: "Cafeteira Elétrica",
-        tipo: "PATRIMONIO",
+        tipo: "CONSUMO",
         quantidade: 1,
         localizacaoFisica: "Cozinha",
       },
@@ -291,7 +296,10 @@ describe("estoque page — loader & actions tests", () => {
 
     const res = await action(routeArgs(request, admin));
     expect(res?.success).toBe(false);
-    expect(res?.error).toContain("Quantidade insuficiente em estoque");
+    // A mensagem real do service (`movimentacao.server.ts:109`) é
+    // "Saldo insuficiente. Disponível: N un. Saída solicitada: M un.".
+    // O texto "Quantidade insuficiente em estoque" nunca existiu no código.
+    expect(res?.error).toContain("Saldo insuficiente");
 
     // Quantity should remain 1
     const unchangedItem = await prismaTest.itemEstoque.findUnique({
@@ -312,7 +320,10 @@ describe("estoque page — loader & actions tests", () => {
     });
 
     const request = makeRequest("http://localhost/app/estoque", "POST", {
-      intent: "excluir",
+      // `excluir` não existe: a action aceita `arquivar`, `reabrir`,
+      // `movimentacao`, `criar`, `editar` e `excluir-permanente`. O soft-delete
+      // é o `arquivar` (`estoque._index.tsx:111`).
+      intent: "arquivar",
       id: item.id,
     });
 
