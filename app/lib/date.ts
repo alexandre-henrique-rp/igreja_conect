@@ -218,3 +218,20 @@ export function formatInstantBR(date: Date): string {
   const p = parts(INSTANT_BR, date);
   return `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}`;
 }
+
+/**
+ * Formata apenas a data de um **instante**, no fuso de São Paulo.
+ *
+ * Para campos como `createdAt` em que a hora não interessa à tela, mas o dia
+ * precisa ser o de São Paulo, não o de UTC.
+ *
+ * @param date - Instante.
+ * @returns `DD/MM/AAAA` em `America/Sao_Paulo`.
+ * @example
+ *   formatInstantDateBR(new Date("2025-03-01T02:00:00Z")); // "28/02/2025"
+ */
+export function formatInstantDateBR(date: Date): string {
+  assertValid(date, String(date));
+  const p = parts(INSTANT_BR, date);
+  return `${p.day}/${p.month}/${p.year}`;
+}

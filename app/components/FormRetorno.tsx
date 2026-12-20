@@ -1,4 +1,5 @@
 import { Form, useNavigation } from "react-router";
+import { todayInSaoPaulo } from "~/lib/date";
 import { ErrorAlert } from "./ErrorAlert";
 import { cn } from "~/lib/cn";
 import { InfoBox } from "~/components/ds";
@@ -70,7 +71,7 @@ export function FormRetorno({
           name="dataRetorno"
           type="date"
           required
-          defaultValue={new Date().toISOString().split("T")[0]}
+          defaultValue={todayInSaoPaulo()}
           className={cn(
             "w-full h-11 px-3 rounded-md border bg-surface text-fg",
             "border-border-strong",

@@ -50,10 +50,12 @@ export type ExtratoCaixaProps = {
   podeVerMembro: boolean;
 };
 
+// `dataCompetencia` é data de calendário armazenada em meia-noite UTC
+// (ver `app/lib/date.ts`). Com getters locais o dia saía deslocado.
 function formatDateShort(date: Date): string {
-  const d = String(date.getDate()).padStart(2, "0");
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const y = date.getFullYear();
+  const d = String(date.getUTCDate()).padStart(2, "0");
+  const m = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const y = date.getUTCFullYear();
   return `${d}/${m}/${y}`;
 }
 

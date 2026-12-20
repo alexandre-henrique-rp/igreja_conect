@@ -22,6 +22,7 @@ Documentos relacionados:
 3. [Convenções de sufixos](#3-convenções-de-sufixos-serverts-clientts)
 4. [Aliases e paths](#4-aliases-e-paths)
 5. [Valores monetários](#5-valores-monetários-em-centavos)
+5a. [Datas e fuso horário](#5a-datas-e-fuso-horário)
 6. [RBAC — 3 camadas (defense in depth)](#6-rbac--3-camadas-defense-in-depth)
 7. [LGPD & segurança](#7-lgpd--segurança)
 8. [Storage / uploads](#8-storage--uploads)
@@ -174,6 +175,61 @@ assertNonNegative(cents, ctx)       // lança Response(400) se < 0 ou não-intei
 - Parse no **action** (nunca no loader); format no **service** antes de retornar para a UI.
 - Validações: `valorCentavos > 0`; `saldoCentavos >= valorCentavos` (RN-FIN-04).
 - Helpers em `app/components/MoneyInput.tsx` cuidam de máscara e teclado pt-BR.
+
+---
+
+## 5a. Datas e fuso horário
+
+> **Fonte única:** `app/lib/date.ts` · Guarda automática: `app/lib/date-convention.test.ts`
+
+O projeto tem **dois tipos de campo de data**, e tratá-los igual é a causa de
+toda divergência de data já vista aqui.
+
+| Semântica | Campos | Armazenamento | Exibição |
+|---|---|---|---|
+| **Data de calendário** (um dia, sem hora) | `dataCompetencia`, `dataConversao`, `dataBatismo`, `dataNascimento`, `dataAquisicao`, `fimGarantia` | meia-noite **UTC** | `formatCalendarDateBR` (lê em UTC) |
+| **Instante** (momento real) | `createdAt`, `updatedAt`, `consentimentoEm` | timestamp real | `formatInstantBR` / `formatInstantDateBR` (em `America/Sao_Paulo`) |
+
+Meia-noite UTC é exatamente o que `<input type="date">` produz ao enviar
+`YYYY-MM-DD`, então a convenção não exige conversão na borda do formulário.
+
+### Regras
+
+- **Nunca** use `toISOString().split("T")[0]` nem `.slice(0, 10)`. Use
+  `toIsoCalendarDate(date)`.
+- **Nunca** use `getDate()`, `getMonth()`, `getFullYear()` nem
+  `new Date(ano, mes, dia)`: todos leem o fuso do processo. Use os getters UTC
+  para data de calendário, ou um formatador de instante.
+- "Hoje" vem de `todayInSaoPaulo()`, nunca de `new Date().getMonth()`. Num
+  servidor em UTC, entre 00:00 e 03:00 o dia de São Paulo ainda é o anterior.
+- Filtro de período usa `toUtcDayStart` no início e **`toUtcDayEnd` no fim**.
+  Com meia-noite nos dois lados, um `lte: dataFim` descarta o último dia inteiro.
+- Ordenar por data de calendário não distingue registros do mesmo dia.
+  Acrescente `createdAt` como desempate em listas de "últimos N".
+- Campo de data de calendário **não** leva `@default(now())` no schema: o
+  default grava o instante da criação, e um registro feito entre 21:00 e 23:59
+  de São Paulo nasce com o dia UTC seguinte.
+
+### Validação
+
+Na fronteira, use `calendarDate()` de `app/lib/schemas/calendar-date.ts` em vez
+de `z.coerce.date()`. Ele normaliza para meia-noite UTC e é idempotente: um
+`Date` já em `00:00:00.000Z` passa intacto, para que revalidar um valor lido do
+banco não desloque a data.
+
+### Testes
+
+Suítes que envolvem data devem passar em mais de um fuso. As de
+`app/lib/date.test.ts` e `app/lib/schemas/relatorios.test.ts` rodam em `UTC`,
+`America/Sao_Paulo` e `Asia/Tokyo`:
+
+```bash
+TZ=Asia/Tokyo npm test
+```
+
+`app/lib/date-convention.test.ts` barra os padrões proibidos em arquivos novos.
+A dívida existente está listada em `DEBITO_CONHECIDO`, por módulo; ao corrigir
+um arquivo, remova-o da lista.
 
 ---
 

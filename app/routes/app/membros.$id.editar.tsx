@@ -15,6 +15,7 @@
  * @see docs/REGRAS_DE_NEGOCIO.md (RN-MEM-01)
  */
 import type { Route } from "./+types/membros.$id.editar";
+import { toIsoCalendarDate } from "~/lib/date";
 import { data } from "react-router";
 import { ZodError } from "zod";
 import { userContext } from "~/lib/user-context";
@@ -53,14 +54,16 @@ export async function loader({ params, context }: Route.LoaderArgs) {
     telefone: membro.telefone ?? "",
     profissao: membro.profissao ?? "",
     estadoCivil: membro.estadoCivil ?? "",
+    // Datas de calendário: `toIsoCalendarDate` lê em UTC, que é a convenção de
+    // armazenamento (ver `app/lib/date.ts`).
     dataConversao: membro.dataConversao
-      ? membro.dataConversao.toISOString().slice(0, 10)
+      ? toIsoCalendarDate(membro.dataConversao)
       : "",
     dataBatismo: membro.dataBatismo
-      ? membro.dataBatismo.toISOString().slice(0, 10)
+      ? toIsoCalendarDate(membro.dataBatismo)
       : "",
     dataNascimento: membro.dataNascimento
-      ? membro.dataNascimento.toISOString().slice(0, 10)
+      ? toIsoCalendarDate(membro.dataNascimento)
       : "",
     sexo: membro.sexo ?? "",
     status: membro.status ?? "",

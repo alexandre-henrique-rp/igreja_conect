@@ -18,6 +18,7 @@
  * @returns Elemento JSX do cabeçalho.
  */
 import type { CaixaResumo } from "~/lib/finance.server";
+import { formatInstantDateBR } from "~/lib/date";
 import { formatBRLFromCents } from "~/lib/money-format";
 import { BadgeStatus } from "./BadgeStatus";
 import { InfoBox } from "~/components/ds";
@@ -34,12 +35,9 @@ export type CaixaHeaderProps = {
   podeGerenciar: boolean;
 };
 
-function formatDateShort(date: Date): string {
-  const d = String(date.getDate()).padStart(2, "0");
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const y = date.getFullYear();
-  return `${d}/${m}/${y}`;
-}
+// `createdAt` é instante, não data de calendário, então o dia correto é o de
+// São Paulo. Com getters locais o resultado dependia do fuso do processo.
+const formatDateShort = formatInstantDateBR;
 
 /**
  * @description Cabeçalho da página de detalhe de caixa com resumo e status.

@@ -16,6 +16,7 @@
  * @see docs/REGRAS_DE_NEGOCIO.md (RN-FIN-05)
  */
 import { data, Link, redirect, useActionData, useNavigation } from "react-router";
+import { todayInSaoPaulo } from "~/lib/date";
 import { useState } from "react";
 import { ZodError } from "zod";
 import type { Route } from "./+types/financeiro.lancamentos.novo";
@@ -337,7 +338,7 @@ export default function NovoLancamento({
                 name="dataCompetencia"
                 label="Data de Competência"
                 type="date"
-                defaultValue={defaultValues.dataCompetencia ?? new Date().toISOString().slice(0, 10)}
+                defaultValue={defaultValues.dataCompetencia ?? todayInSaoPaulo()}
                 error={fieldErrors.dataCompetencia}
                 required
               />
