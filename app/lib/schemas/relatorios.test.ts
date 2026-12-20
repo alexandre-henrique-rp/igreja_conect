@@ -14,7 +14,11 @@
  * loader quanto pela action de exportação, para que tela e CSV nunca divirjam.
  */
 import { describe, expect, it } from "vitest";
-import { parseFiltrosCustomizado } from "./relatorios";
+import {
+  parseFiltrosCustomizado,
+  parsePeriodo,
+  parsePeriodoMensal,
+} from "./relatorios";
 
 /** Atalho: monta os search params a partir de um objeto. */
 function params(obj: Record<string, string>): URLSearchParams {
@@ -131,5 +135,72 @@ describe("parseFiltrosCustomizado — valores válidos", () => {
   it("trata termo de membro só com espaços como ausente", () => {
     const f = parseFiltrosCustomizado(params({ membro: "   " }), AGORA);
     expect(f.membro).toBeUndefined();
+  });
+});
+
+describe("parsePeriodo — DRE e Fluxo de Caixa", () => {
+  it("usa o mês corrente de São Paulo quando não há datas", () => {
+    const p = parsePeriodo(params({}), AGORA);
+    expect(p.dataInicioISO).toBe("2025-03-01");
+    expect(p.dataFimISO).toBe("2025-03-31");
+  });
+
+  it("inclui o último instante do dia final", () => {
+    const p = parsePeriodo(
+      params({ dataInicio: "2025-03-01", dataFim: "2025-03-31" }),
+      AGORA,
+    );
+    expect(p.dataInicio.toISOString()).toBe("2025-03-01T00:00:00.000Z");
+    expect(p.dataFim.toISOString()).toBe("2025-03-31T23:59:59.999Z");
+  });
+
+  it("deriva o mês padrão do dia de São Paulo, não do dia UTC", () => {
+    const p = parsePeriodo(params({}), new Date("2025-04-01T01:00:00Z"));
+    expect(p.dataInicioISO).toBe("2025-03-01");
+  });
+
+  it("cai no default quando a data é inválida", () => {
+    const p = parsePeriodo(params({ dataInicio: "01/03/2025" }), AGORA);
+    expect(p.dataInicioISO).toBe("2025-03-01");
+  });
+
+  it("fevereiro de ano bissexto termina em 29", () => {
+    const p = parsePeriodo(params({}), new Date("2024-02-10T12:00:00Z"));
+    expect(p.dataFimISO).toBe("2024-02-29");
+  });
+});
+
+describe("parsePeriodoMensal — Balancete", () => {
+  it("usa ano e mês correntes de São Paulo quando não há periodo", () => {
+    const p = parsePeriodoMensal(params({}), AGORA);
+    expect(p.ano).toBe(2025);
+    expect(p.mes).toBe(3);
+    expect(p.periodoISO).toBe("2025-03");
+  });
+
+  it("deriva do dia de São Paulo na virada de mês", () => {
+    // 01:00Z de 01/04 ainda é 31/03 em São Paulo.
+    const p = parsePeriodoMensal(params({}), new Date("2025-04-01T01:00:00Z"));
+    expect(p.ano).toBe(2025);
+    expect(p.mes).toBe(3);
+  });
+
+  it("lê o parâmetro no formato AAAA-MM", () => {
+    const p = parsePeriodoMensal(params({ periodo: "2024-11" }), AGORA);
+    expect(p.ano).toBe(2024);
+    expect(p.mes).toBe(11);
+    expect(p.periodoISO).toBe("2024-11");
+  });
+
+  it("cai no default quando o mês é inválido", () => {
+    expect(parsePeriodoMensal(params({ periodo: "2025-13" }), AGORA).mes).toBe(3);
+    expect(parsePeriodoMensal(params({ periodo: "2025-00" }), AGORA).mes).toBe(3);
+    expect(parsePeriodoMensal(params({ periodo: "lixo" }), AGORA).mes).toBe(3);
+    expect(parsePeriodoMensal(params({ periodo: "" }), AGORA).mes).toBe(3);
+  });
+
+  it("não aceita ano fora de faixa plausível", () => {
+    expect(parsePeriodoMensal(params({ periodo: "0000-05" }), AGORA).ano).toBe(2025);
+    expect(parsePeriodoMensal(params({ periodo: "9999-05" }), AGORA).ano).toBe(2025);
   });
 });

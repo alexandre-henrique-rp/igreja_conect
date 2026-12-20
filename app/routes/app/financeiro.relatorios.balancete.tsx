@@ -6,6 +6,7 @@
  * @see design/relatorios-balancete.DESIGN.md
  */
 import { Form, Link } from "react-router";
+import { parsePeriodoMensal } from "~/lib/schemas/relatorios";
 import { formatBRLFromCents } from "~/lib/money-format";
 import { assertCanSeeRelatorios } from "~/lib/rbac.server";
 import {
@@ -27,9 +28,9 @@ export async function action({ request, context }: Route.ActionArgs) {
   const formData = await request.formData();
   const periodo = formData.get("periodo") as string | null;
 
-  const hoje = new Date();
-  const ano = periodo ? parseInt(periodo.split("-")[0]) : hoje.getFullYear();
-  const mes = periodo ? parseInt(periodo.split("-")[1]) : hoje.getMonth() + 1;
+  const comoQuery = new URLSearchParams();
+  if (typeof periodo === "string" && periodo) comoQuery.set("periodo", periodo);
+  const { ano, mes } = parsePeriodoMensal(comoQuery);
 
   const csv = await exportarBalanceteCSV(user, ano, mes);
   const filename = `balancete-${ano}-${String(mes).padStart(2, "0")}.csv`;
@@ -47,16 +48,10 @@ export async function loader({ context, request }: Route.LoaderArgs) {
   if (!user) throw new Response("Não autenticado.", { status: 401 });
   assertCanSeeRelatorios(user);
 
-  const url = new URL(request.url);
-  const periodoParam = url.searchParams.get("periodo");
-
-  const hoje = new Date();
-  const ano = periodoParam
-    ? parseInt(periodoParam.split("-")[0])
-    : hoje.getFullYear();
-  const mes = periodoParam
-    ? parseInt(periodoParam.split("-")[1])
-    : hoje.getMonth() + 1;
+  // `hoje.getMonth()` lê o fuso do processo: num servidor em UTC, entre 00:00 e
+  // 03:00 o mês corrente de São Paulo ainda é o anterior. `parseInt` também
+  // aceitava "2025-99" sem reclamar.
+  const { ano, mes } = parsePeriodoMensal(new URL(request.url).searchParams);
 
   const dados = await getBalanceteMensal(user, ano, mes);
 

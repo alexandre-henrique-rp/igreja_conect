@@ -31,7 +31,7 @@ import {
 /** Valor que a UI enviava para "Todos". Mantido só para não quebrar links antigos. */
 const SENTINEL_LEGADO = "all";
 
-export type FiltrosCustomizado = {
+export type Periodo = {
   /** Início do período, meia-noite UTC. */
   dataInicio: Date;
   /** Fim do período, `23:59:59.999` UTC — inclui o último dia inteiro. */
@@ -40,6 +40,9 @@ export type FiltrosCustomizado = {
   dataInicioISO: string;
   /** `YYYY-MM-DD` para preencher `<input type="date">`. */
   dataFimISO: string;
+};
+
+export type FiltrosCustomizado = Periodo & {
   caixaId?: string;
   categoria?: (typeof CATEGORIAS_LANCAMENTO)[number];
   tipo?: (typeof TIPOS_LANCAMENTO)[number];
@@ -98,6 +101,93 @@ function mesDe(iso: string): { inicio: string; fim: string } {
 }
 
 /**
+ * Lê o período (`dataInicio`/`dataFim`) de uma query string.
+ *
+ * Compartilhado pelo relatório customizado, pelo DRE e pelo Fluxo de Caixa, que
+ * antes repetiam a mesma lógica com `new Date(ano, mes, 1)` — meia-noite local,
+ * logo deslocada em qualquer fuso diferente de UTC.
+ *
+ * Nunca lança: data inválida cai no mês corrente de São Paulo.
+ *
+ * @param searchParams - Query string da requisição.
+ * @param now - Referência de "agora", para testes determinísticos.
+ * @returns Período normalizado, com o fim incluindo o último dia inteiro.
+ * @example
+ *   const { dataInicio, dataFim } = parsePeriodo(url.searchParams);
+ */
+export function parsePeriodo(
+  searchParams: URLSearchParams,
+  now?: Date,
+): Periodo {
+  const padrao = mesDe(todayInSaoPaulo(now));
+
+  let inicioISO = dataIso(searchParams.get("dataInicio")) ?? padrao.inicio;
+  let fimISO = dataIso(searchParams.get("dataFim")) ?? padrao.fim;
+
+  // Período invertido é erro de digitação, não motivo para lista vazia.
+  if (inicioISO > fimISO) {
+    [inicioISO, fimISO] = [fimISO, inicioISO];
+  }
+
+  return {
+    dataInicio: toUtcDayStart(inicioISO),
+    dataFim: toUtcDayEnd(fimISO),
+    dataInicioISO: inicioISO,
+    dataFimISO: fimISO,
+  };
+}
+
+/** Ano e mês do Balancete, que trabalha com mês fechado em vez de intervalo. */
+export type PeriodoMensal = {
+  ano: number;
+  /** 1 a 12. */
+  mes: number;
+  /** `AAAA-MM`, para preencher `<input type="month">`. */
+  periodoISO: string;
+};
+
+/** Faixa plausível de ano, para descartar `periodo` adulterado. */
+const ANO_MIN = 1900;
+const ANO_MAX = 2200;
+
+/**
+ * Lê o período mensal (`periodo=AAAA-MM`) usado pelo Balancete.
+ *
+ * O default vem do dia corrente em São Paulo, não de `new Date().getMonth()`,
+ * que num servidor em UTC devolve o mês errado na virada.
+ *
+ * @param searchParams - Query string da requisição.
+ * @param now - Referência de "agora", para testes determinísticos.
+ * @returns Ano e mês válidos; entrada inválida cai no mês corrente.
+ * @example
+ *   const { ano, mes } = parsePeriodoMensal(url.searchParams);
+ */
+export function parsePeriodoMensal(
+  searchParams: URLSearchParams,
+  now?: Date,
+): PeriodoMensal {
+  const hoje = todayInSaoPaulo(now);
+  const [anoPadrao, mesPadrao] = hoje.split("-").map(Number);
+
+  const bruto = texto(searchParams.get("periodo"));
+  const match = bruto ? /^(\d{4})-(\d{2})$/.exec(bruto) : null;
+
+  let ano = anoPadrao;
+  let mes = mesPadrao;
+
+  if (match) {
+    const a = Number(match[1]);
+    const m = Number(match[2]);
+    if (a >= ANO_MIN && a <= ANO_MAX && m >= 1 && m <= 12) {
+      ano = a;
+      mes = m;
+    }
+  }
+
+  return { ano, mes, periodoISO: `${ano}-${String(mes).padStart(2, "0")}` };
+}
+
+/**
  * Lê e normaliza os filtros do relatório customizado.
  *
  * Nunca lança: parâmetro inválido cai no default ou vira `undefined`. Um
@@ -115,21 +205,8 @@ export function parseFiltrosCustomizado(
   searchParams: URLSearchParams,
   now?: Date,
 ): FiltrosCustomizado {
-  const padrao = mesDe(todayInSaoPaulo(now));
-
-  let inicioISO = dataIso(searchParams.get("dataInicio")) ?? padrao.inicio;
-  let fimISO = dataIso(searchParams.get("dataFim")) ?? padrao.fim;
-
-  // Período invertido é erro de digitação, não motivo para lista vazia.
-  if (inicioISO > fimISO) {
-    [inicioISO, fimISO] = [fimISO, inicioISO];
-  }
-
   return {
-    dataInicio: toUtcDayStart(inicioISO),
-    dataFim: toUtcDayEnd(fimISO),
-    dataInicioISO: inicioISO,
-    dataFimISO: fimISO,
+    ...parsePeriodo(searchParams, now),
     caixaId: texto(searchParams.get("caixaId")),
     categoria: doEnum(searchParams.get("categoria"), CATEGORIAS_LANCAMENTO),
     tipo: doEnum(searchParams.get("tipo"), TIPOS_LANCAMENTO),

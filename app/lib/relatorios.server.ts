@@ -9,8 +9,29 @@
  */
 import type { Prisma } from "../../generated/prisma/client";
 import { prisma } from "~/db/prisma.server";
-import { formatCalendarDateBR, toIsoCalendarDate } from "./date";
+import {
+  formatCalendarDateBR,
+  toIsoCalendarDate,
+  toUtcDayEnd,
+  toUtcDayStart,
+} from "./date";
 import type { SessionUser } from "./session.types";
+
+/** `AAAA-MM-01` do mês informado. */
+function primeiroDiaDoMes(ano: number, mes: number): string {
+  return `${ano}-${String(mes).padStart(2, "0")}-01`;
+}
+
+/**
+ * `AAAA-MM-DD` do último dia do mês informado.
+ *
+ * O dia 0 do mês seguinte é o último do mês atual, o que resolve ano bissexto
+ * sem tabela de dias por mês.
+ */
+function ultimoDiaDoMes(ano: number, mes: number): string {
+  const ultimo = new Date(Date.UTC(ano, mes, 0)).getUTCDate();
+  return `${ano}-${String(mes).padStart(2, "0")}-${String(ultimo).padStart(2, "0")}`;
+}
 
 /**
  * Busca dados do DRE para um período específico.
@@ -95,8 +116,8 @@ export async function getDRE(
 
   return {
     periodo: {
-      dataInicio: dataInicio.toISOString().split("T")[0],
-      dataFim: dataFim.toISOString().split("T")[0],
+      dataInicio: toIsoCalendarDate(dataInicio),
+      dataFim: toIsoCalendarDate(dataFim),
     },
     kpis: {
       totalEntradasCentavos,
@@ -116,8 +137,12 @@ export async function getBalanceteMensal(
   ano: number,
   mes: number,
 ) {
-  const dataInicio = new Date(ano, mes - 1, 1);
-  const dataFim = new Date(ano, mes, 0, 23, 59, 59);
+  // `new Date(ano, mes - 1, 1)` criava **meia-noite local**. Em São Paulo isso
+  // é `03:00Z`, então um lançamento gravado no dia 1º em meia-noite UTC ficava
+  // fora do intervalo, e o dia 1º do mês seguinte entrava. Em fuso positivo o
+  // erro se inverte. Os helpers trabalham sempre em UTC.
+  const dataInicio = toUtcDayStart(primeiroDiaDoMes(ano, mes));
+  const dataFim = toUtcDayEnd(ultimoDiaDoMes(ano, mes));
 
   const lancamentosMes = await prisma.lancamento.findMany({
     where: {
@@ -128,8 +153,12 @@ export async function getBalanceteMensal(
     },
   });
 
-  const mesAnteriorInicio = new Date(ano, mes - 2, 1);
-  const mesAnteriorFim = new Date(ano, mes - 1, 0, 23, 59, 59);
+  const mesAnteriorInicio = toUtcDayStart(
+    primeiroDiaDoMes(mes === 1 ? ano - 1 : ano, mes === 1 ? 12 : mes - 1),
+  );
+  const mesAnteriorFim = toUtcDayEnd(
+    ultimoDiaDoMes(mes === 1 ? ano - 1 : ano, mes === 1 ? 12 : mes - 1),
+  );
   const lancamentosMesAnterior = await prisma.lancamento.findMany({
     where: {
       dataCompetencia: {
@@ -269,7 +298,7 @@ export async function getFluxoCaixa(
   const entradas = lancamentos
     .filter((l) => l.tipo === "ENTRADA")
     .map((l) => ({
-      data: l.dataCompetencia.toISOString().split("T")[0],
+      data: formatCalendarDateBR(l.dataCompetencia),
       descricao: l.descricao || formatCategoriaNome(l.categoria),
       valorCentavos: l.valorCentavos,
       categoria: formatCategoriaNome(l.categoria),
@@ -278,7 +307,7 @@ export async function getFluxoCaixa(
   const saidas = lancamentos
     .filter((l) => l.tipo === "SAIDA")
     .map((l) => ({
-      data: l.dataCompetencia.toISOString().split("T")[0],
+      data: formatCalendarDateBR(l.dataCompetencia),
       descricao: l.descricao || formatCategoriaNome(l.categoria),
       valorCentavos: l.valorCentavos,
       categoria: formatCategoriaNome(l.categoria),
@@ -291,8 +320,8 @@ export async function getFluxoCaixa(
 
   return {
     periodo: {
-      dataInicio: dataInicio.toISOString().split("T")[0],
-      dataFim: dataFim.toISOString().split("T")[0],
+      dataInicio: toIsoCalendarDate(dataInicio),
+      dataFim: toIsoCalendarDate(dataFim),
     },
     saldoInicialCentavos,
     entradas,

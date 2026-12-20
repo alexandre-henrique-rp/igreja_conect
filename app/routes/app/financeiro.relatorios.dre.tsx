@@ -6,6 +6,7 @@
  * @see design/relatorios-dre.DESIGN.md
  */
 import { Form, Link } from "react-router";
+import { parsePeriodo } from "~/lib/schemas/relatorios";
 import type { Route } from "./+types/financeiro.relatorios.dre";
 import { userContext } from "~/lib/user-context";
 import { assertCanSeeRelatorios } from "~/lib/rbac.server";
@@ -21,16 +22,18 @@ export async function action({ request, context }: Route.ActionArgs) {
   if (!user) throw new Response("Não autenticado.", { status: 401 });
   assertCanSeeRelatorios(user);
 
+  // Mesmo parser do loader, para que CSV e tela cubram exatamente o mesmo
+  // período. `new Date(ano, mes, 1)` criava meia-noite local, deslocada em
+  // qualquer fuso diferente de UTC.
   const formData = await request.formData();
-  const dataInicio = formData.get("dataInicio");
-  const dataFim = formData.get("dataFim");
+  const comoQuery = new URLSearchParams();
+  for (const [chave, valor] of formData) {
+    if (typeof valor === "string") comoQuery.set(chave, valor);
+  }
+  const periodo = parsePeriodo(comoQuery);
 
-  const hoje = new Date();
-  const dtInicio = typeof dataInicio === "string" && dataInicio ? new Date(dataInicio) : new Date(hoje.getFullYear(), hoje.getMonth(), 1);
-  const dtFim = typeof dataFim === "string" && dataFim ? new Date(dataFim) : new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0);
-
-  const csv = await exportarDRECSV(user, dtInicio, dtFim);
-  const filename = `dre-${dtInicio.toISOString().split("T")[0]}-a-${dtFim.toISOString().split("T")[0]}.csv`;
+  const csv = await exportarDRECSV(user, periodo.dataInicio, periodo.dataFim);
+  const filename = `dre-${periodo.dataInicioISO}-a-${periodo.dataFimISO}.csv`;
   return new Response(csv, {
     status: 200,
     headers: {
@@ -45,21 +48,16 @@ export async function loader({ context, request }: Route.LoaderArgs) {
   if (!user) throw new Response("Não autenticado.", { status: 401 });
   assertCanSeeRelatorios(user);
 
-  const url = new URL(request.url);
-  const dataInicioParam = url.searchParams.get("dataInicio");
-  const dataFimParam = url.searchParams.get("dataFim");
-
-  const hoje = new Date();
-  const dataInicio = dataInicioParam ? new Date(dataInicioParam) : new Date(hoje.getFullYear(), hoje.getMonth(), 1);
-  const dataFim = dataFimParam ? new Date(dataFimParam) : new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0);
+  const periodo = parsePeriodo(new URL(request.url).searchParams);
+  const { dataInicio, dataFim } = periodo;
 
   const dados = await getDRE(user, dataInicio, dataFim);
 
   return {
     user,
     ...dados,
-    dataInicioISO: dataInicio.toISOString().split("T")[0],
-    dataFimISO: dataFim.toISOString().split("T")[0],
+    dataInicioISO: periodo.dataInicioISO,
+    dataFimISO: periodo.dataFimISO,
   };
 }
 
