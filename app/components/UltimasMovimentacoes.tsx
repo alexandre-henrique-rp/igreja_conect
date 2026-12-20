@@ -59,12 +59,17 @@ function labelCategoria(categoria: string): string {
 
 /**
  * Formata data no formato dd/MM.
+ *
+ * Lê em UTC porque `dataCompetencia` é data de calendário armazenada como
+ * meia-noite UTC (ver `app/lib/date.ts`). Com os getters locais, uma data
+ * `2026-06-01` renderizava `31/05` em qualquer fuso negativo.
+ *
  * @param date - Data a formatar.
  * @returns String dd/MM.
  */
 function formatDateShort(date: Date): string {
-  const dia = String(date.getDate()).padStart(2, "0");
-  const mes = String(date.getMonth() + 1).padStart(2, "0");
+  const dia = String(date.getUTCDate()).padStart(2, "0");
+  const mes = String(date.getUTCMonth() + 1).padStart(2, "0");
   return `${dia}/${mes}`;
 }
 

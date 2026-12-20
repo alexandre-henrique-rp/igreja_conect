@@ -199,7 +199,7 @@ export function FormLogin({
   );
 
   return (
-    <main className="auth-page split bg-bg" data-od-id="login-page">
+    <main id="main-content" className="auth-page split bg-bg" data-od-id="login-page">
       {/* Lado esquerdo — visual institucional com igreja + sun */}
       <section className="auth-visual" data-od-id="login-visual">
         <Link to="/" className="brand">

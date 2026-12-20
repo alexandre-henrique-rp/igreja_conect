@@ -1,7 +1,7 @@
 /**
  * Componente <CardFidelidade /> — wrapper de fidelidade financeira (S08-T03).
  *
- * Se `data === null`: renderiza card com mensagem de acesso negado + ícone cadeado.
+ * Se `data` é nulo ou ausente: renderiza card com mensagem de acesso negado + ícone cadeado.
  * Se `data !== null`: renderiza `<ResumoFinanceiro>` + `<TabelaDizimos>` empilhados.
  *
  * **RBAC (defense in depth — 3 camadas):**
@@ -71,7 +71,7 @@ function LockIcon() {
  * @returns {JSX.Element} Card de fidelidade ou fallback.
  */
 export function CardFidelidade({ data }: CardFidelidadeProps) {
-  if (data === null) {
+  if (!data) {
     return (
       <div
         role="status"

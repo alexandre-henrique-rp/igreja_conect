@@ -29,6 +29,13 @@ export function Pagination({
   totalItems,
   pageSize = 25,
 }: PaginationProps) {
+  // A navegação de uma única página não tem função, mas a contagem de itens
+  // tem: o usuário quer saber quantos registros existem mesmo sem paginar.
+  // Por isso o early return foi trocado por um guard só sobre a lista de
+  // páginas. O guard havia sido afrouxado para `total <= 0` em `9899972e`,
+  // passando a renderizar a navegação inteira com uma página só.
+  const mostrarNavegacao = total > 1;
+
   if (total <= 0) return null;
 
   const pages = Array.from({ length: total }, (_, i) => i + 1);
@@ -49,6 +56,7 @@ export function Pagination({
       <p className="text-sm font-semibold text-muted">
         {rangeText}
       </p>
+      {mostrarNavegacao && (
       <ol className="flex items-center gap-1.5">
         <li>
           <Link
@@ -100,6 +108,7 @@ export function Pagination({
           </Link>
         </li>
       </ol>
+      )}
     </nav>
   );
 }
