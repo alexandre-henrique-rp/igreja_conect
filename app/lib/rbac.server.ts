@@ -117,6 +117,67 @@ export function assertCanWriteMembers(user: SessionUser): void {
   }
 }
 
+/** Cargos que só um ADMIN pode conceder ou revogar. */
+export const CARGOS_PRIVILEGIADOS = ["ADMIN", "PASTOR"] as const;
+
+/**
+ * Lança `Response(403)` se o usuário não pode atribuir o cargo pretendido.
+ *
+ * **Por que existe (Fase 6):** `assertCanWriteMembers` só verifica se o autor
+ * tem *algum* cargo, e `createMembro`/`updateMembro` gravavam `cargo` sem
+ * checar quem estava atribuindo. Qualquer SECRETARIO, FINANCEIRO ou
+ * LIDER_MINISTERIO podia criar um ADMIN — ou editar o **próprio** cadastro e
+ * virar ADMIN, já que `getMembroById` aceita o próprio id e
+ * `getUserFromRequest` relê o cargo do banco na requisição seguinte.
+ *
+ * **Regras:**
+ * 1. Sem cargo, não atribui nada.
+ * 2. `ADMIN` e `PASTOR` só podem ser concedidos ou revogados por um `ADMIN`.
+ * 3. Ninguém altera o próprio cargo, **nem o ADMIN**. Isso fecha o caminho de
+ *    escalonamento mais direto e evita rebaixamento acidental que deixe a
+ *    instalação sem nenhum administrador. Promover alguém exige outra pessoa.
+ *
+ * @param {SessionUser} autor - Quem está fazendo a alteração.
+ * @param {string | null} cargoPretendido - Cargo que será gravado (`null` remove).
+ * @param {string | null} membroAlvoId - Id do membro que receberá o cargo, ou
+ *   `null` na **criação**, quando ainda não existe id e o alvo nunca é o autor.
+ * @param {string | null} [cargoAtual] - Cargo que o alvo tem hoje. Necessário
+ *   para impedir que um não-ADMIN **revogue** o cargo de um ADMIN ou PASTOR.
+ * @throws {Response} 403 quando a atribuição não é permitida.
+ * @example
+ *   assertCanAssignCargo(user, "ADMIN", null);          // criação: 403 se não é ADMIN
+ *   assertCanAssignCargo(user, "SECRETARIO", user.id);  // 403: autoatribuição
+ */
+export function assertCanAssignCargo(
+  autor: SessionUser,
+  cargoPretendido: string | null,
+  membroAlvoId: string | null,
+  cargoAtual?: string | null,
+): void {
+  if (!autor.cargo) {
+    throw new Response("Usuário sem permissão administrativa.", { status: 403 });
+  }
+
+  if (membroAlvoId !== null && autor.id === membroAlvoId) {
+    throw new Response(
+      "Não é possível alterar o próprio cargo. Peça a outro administrador.",
+      { status: 403 },
+    );
+  }
+
+  const privilegiados = CARGOS_PRIVILEGIADOS as readonly string[];
+  const mexeEmPrivilegiado =
+    (cargoPretendido !== null && privilegiados.includes(cargoPretendido)) ||
+    (cargoAtual != null && privilegiados.includes(cargoAtual));
+
+  if (mexeEmPrivilegiado && autor.cargo !== "ADMIN") {
+    throw new Response(
+      "Apenas um administrador pode conceder ou revogar os cargos de Admin e Pastor.",
+      { status: 403 },
+    );
+  }
+}
+
 /**
  * Lança Response(403) se o usuário não é ADMIN.
  *

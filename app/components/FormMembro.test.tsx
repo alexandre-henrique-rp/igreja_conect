@@ -141,3 +141,37 @@ describe("<FormMembro />", () => {
     expect(html).toContain('inputMode="numeric"');
   });
 });
+
+describe("<FormMembro /> — camada 1 do RBAC sobre cargo", () => {
+  it("esconde Administrador e Pastor de quem não é ADMIN", () => {
+    // `cargo` precisa estar preenchido: o select só aparece com "Dar acesso ao
+    // sistema" marcado, e esse estado nasce de `!!defaultValues.cargo`.
+    const html = renderForm({
+      defaultValues: { ...baseDefaults, cargo: "SECRETARIO" },
+    });
+    // Default é `false`: esconder a mais é melhor que oferecer uma opção que o
+    // servidor recusaria com 403.
+    expect(html).not.toContain('value="ADMIN"');
+    expect(html).not.toContain('value="PASTOR"');
+    expect(html).toContain('value="SECRETARIO"');
+  });
+
+  it("mostra Administrador e Pastor para ADMIN", () => {
+    const html = renderForm({
+      defaultValues: { ...baseDefaults, cargo: "SECRETARIO" },
+      podeAtribuirCargoPrivilegiado: true,
+    });
+    expect(html).toContain('value="ADMIN"');
+    expect(html).toContain('value="PASTOR"');
+  });
+
+  it("não pré-seleciona Administrador em membro novo", () => {
+    // O default anterior era "ADMIN" fixo, então qualquer cadastro novo com
+    // acesso já vinha marcado como Administrador.
+    const html = renderForm({
+      defaultValues: { ...baseDefaults, cargo: "SECRETARIO" },
+      podeAtribuirCargoPrivilegiado: true,
+    });
+    expect(html).not.toMatch(/value="ADMIN"[^>]*selected/);
+  });
+});

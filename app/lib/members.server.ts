@@ -31,7 +31,7 @@
 import { Prisma, type PrismaClient } from "../../generated/prisma/client";
 import { z } from "zod";
 import { prisma } from "~/db/prisma.server";
-import { assertCanWriteMembers } from "./rbac.server";
+import { assertCanAssignCargo, assertCanWriteMembers } from "./rbac.server";
 import { EmailDuplicadoError, NotFoundError, BusinessRuleError } from "./errors";
 import { safeLog, logAction } from "./audit.server";
 import { criarAlertaVisitante } from "./alerts.server";
@@ -248,6 +248,10 @@ export async function createMembro(
   user: SessionUser
 ): Promise<MembroSafe> {
   assertCanWriteMembers(user);
+  // Camada 3 do RBAC: sem isto, qualquer cargo criava um ADMIN — e, como criar
+  // membro com cargo e email gera convite de acesso na resposta, isso entregava
+  // o link de acesso junto.
+  assertCanAssignCargo(user, input.cargo ?? null, null);
 
   try {
     // S04-T04: lê a config dentro da transação para usar um snapshot consistente.
@@ -381,7 +385,15 @@ export async function updateMembro(
 ): Promise<MembroSafe> {
   assertCanWriteMembers(user);
   // getMembroById valida existência
-  await getMembroById(id, user);
+  const atual = await getMembroById(id, user);
+
+  // Camada 3 do RBAC. Só checa quando o cargo está sendo alterado de fato:
+  // salvar o formulário sem mexer no cargo não deve exigir ser ADMIN. O
+  // `cargoAtual` entra para impedir que um não-ADMIN **revogue** o cargo de um
+  // ADMIN ou PASTOR.
+  if (input.cargo !== undefined && input.cargo !== atual.cargo) {
+    assertCanAssignCargo(user, input.cargo ?? null, id, atual.cargo);
+  }
 
   const data: Prisma.MembroUpdateInput = {};
   if (input.nome !== undefined) data.nome = input.nome;

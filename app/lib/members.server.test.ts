@@ -594,3 +594,88 @@ describe("members.server — listarMembrosParaSelect (SEC-004)", () => {
     expect(caught).toBeNull();
   });
 });
+
+// ----------------- Escalonamento de privilégio (Fase 6) -----------------
+
+describe("members.server — escalonamento de privilégio via cargo", () => {
+  /** Lê o status da Response lançada pelo RBAC. */
+  async function statusDe(fn: () => Promise<unknown>): Promise<number> {
+    try {
+      await fn();
+      throw new Error("deveria ter lançado 403");
+    } catch (e) {
+      if (e instanceof Response) return e.status;
+      throw e;
+    }
+  }
+
+  it("SECRETARIO não consegue se promover a ADMIN editando o próprio cadastro", async () => {
+    // Este era o caminho mais curto de escalonamento: getMembroById aceita o
+    // próprio id, e getUserFromRequest relê o cargo do banco na requisição
+    // seguinte, então o usuário voltava como ADMIN.
+    const eu = await makeMembro({ nome: "Secretário", cargo: "SECRETARIO" });
+    const comoEu: SessionUser = { id: eu.id, nome: "Secretário", cargo: "SECRETARIO" };
+
+    expect(await statusDe(() => updateMembro(eu.id, { cargo: "ADMIN" }, comoEu))).toBe(403);
+
+    const depois = await prismaTest.membro.findUnique({ where: { id: eu.id } });
+    expect(depois?.cargo).toBe("SECRETARIO");
+  });
+
+  it("SECRETARIO não cria membro com cargo ADMIN", async () => {
+    expect(
+      await statusDe(() =>
+        createMembro({ nome: "Novo Admin", tipo: "MEMBRO_ATIVO", cargo: "ADMIN" }, secretarioUser()),
+      ),
+    ).toBe(403);
+    expect(await prismaTest.membro.count({ where: { cargo: "ADMIN" } })).toBe(0);
+  });
+
+  it("SECRETARIO não promove outra pessoa a ADMIN", async () => {
+    const outro = await makeMembro({ nome: "Outro", cargo: "LIDER_MINISTERIO" });
+    expect(
+      await statusDe(() => updateMembro(outro.id, { cargo: "ADMIN" }, secretarioUser())),
+    ).toBe(403);
+  });
+
+  it("PASTOR também não promove a ADMIN", async () => {
+    const outro = await makeMembro({ nome: "Outro", cargo: "SECRETARIO" });
+    expect(await statusDe(() => updateMembro(outro.id, { cargo: "ADMIN" }, pastorUser()))).toBe(403);
+  });
+
+  it("SECRETARIO não revoga o cargo de um ADMIN", async () => {
+    const chefe = await makeMembro({ nome: "Chefe", cargo: "ADMIN" });
+    expect(await statusDe(() => updateMembro(chefe.id, { cargo: null }, secretarioUser()))).toBe(403);
+  });
+
+  it("ADMIN promove outra pessoa a ADMIN", async () => {
+    const outro = await makeMembro({ nome: "Outro", cargo: "SECRETARIO" });
+    const atualizado = await updateMembro(outro.id, { cargo: "ADMIN" }, adminUser());
+    expect(atualizado.cargo).toBe("ADMIN");
+  });
+
+  it("nem o ADMIN altera o próprio cargo", async () => {
+    // Evita rebaixamento acidental que deixe a instalação sem administrador.
+    const eu = await makeMembro({ nome: "Admin", cargo: "ADMIN" });
+    const comoEu: SessionUser = { id: eu.id, nome: "Admin", cargo: "ADMIN" };
+    expect(await statusDe(() => updateMembro(eu.id, { cargo: "PASTOR" }, comoEu))).toBe(403);
+  });
+
+  it("salvar o formulário sem mexer no cargo continua livre", async () => {
+    // A checagem só dispara quando o cargo muda de fato: um SECRETARIO editando
+    // telefone de um LIDER não precisa ser ADMIN.
+    const outro = await makeMembro({ nome: "Outro", cargo: "LIDER_MINISTERIO" });
+    const atualizado = await updateMembro(
+      outro.id,
+      { nome: "Outro Editado", cargo: "LIDER_MINISTERIO" },
+      secretarioUser(),
+    );
+    expect(atualizado.nome).toBe("Outro Editado");
+  });
+
+  it("SECRETARIO atribui cargos operacionais normalmente", async () => {
+    const outro = await makeMembro({ nome: "Outro" });
+    const atualizado = await updateMembro(outro.id, { cargo: "FINANCEIRO" }, secretarioUser());
+    expect(atualizado.cargo).toBe("FINANCEIRO");
+  });
+});

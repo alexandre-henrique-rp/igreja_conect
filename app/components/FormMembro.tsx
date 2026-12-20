@@ -72,6 +72,12 @@ export type FormMembroProps = {
   defaultValues?: FormMembroDefaultValues;
   formError?: string;
   fieldErrors?: Record<string, string[] | undefined>;
+  /**
+   * Se o usuário logado pode conceder os cargos de Administrador e Pastor.
+   * Só ADMIN pode. Default `false`: esconder a mais é melhor que oferecer uma
+   * opção que o servidor vai recusar com 403.
+   */
+  podeAtribuirCargoPrivilegiado?: boolean;
 };
 
 const ESTADO_CIVIL_OPTIONS = [
@@ -99,6 +105,9 @@ const STATUS_OPTIONS = [
   { value: "Inativo", label: "Inativo" },
 ];
 
+/** Cargos que só um ADMIN pode conceder (espelha `CARGOS_PRIVILEGIADOS` do RBAC). */
+const CARGOS_PRIVILEGIADOS_UI: readonly string[] = ["ADMIN", "PASTOR"];
+
 const CARGO_OPTIONS = [
   { value: "", label: "Sem acesso ao sistema" },
   { value: "ADMIN", label: "Administrador" },
@@ -125,6 +134,7 @@ export function FormMembro({
   defaultValues,
   formError,
   fieldErrors,
+  podeAtribuirCargoPrivilegiado = false,
 }: FormMembroProps) {
   const navigation = useNavigation();
   const isSubmitting = navigation.state === "submitting";
@@ -160,12 +170,24 @@ export function FormMembro({
   // `cargo` é `CargoValue` (sem `""`); defaultValues vem como `string | null`
   // do Prisma, então validamos em runtime com `CARGO_OPTIONS` para evitar
   // valor lixo no state.
+  // Camada 1 do RBAC: quem não é ADMIN não vê as opções de Administrador e
+  // Pastor. As camadas 2 e 3 seguem valendo — `assertCanAssignCargo` no service
+  // é a defesa real, já que o select é só sugestão e o POST pode ser forjado.
+  const opcoesDeCargo = CARGO_OPTIONS.filter(
+    (o) =>
+      o.value !== "" &&
+      (podeAtribuirCargoPrivilegiado ||
+        !CARGOS_PRIVILEGIADOS_UI.includes(o.value)),
+  );
+
   const [cargo, setCargo] = useState<CargoValue>(() => {
     const v = defaultValues?.cargo;
     if (v && CARGO_OPTIONS.some((o) => o.value === v && o.value !== "")) {
       return v as CargoValue;
     }
-    return "ADMIN";
+    // Primeira opção disponível, nunca "ADMIN" fixo: o default anterior
+    // pré-selecionava Administrador para qualquer membro novo.
+    return (opcoesDeCargo[0]?.value ?? "") as CargoValue;
   });
 
   const cancelarHref = isEdit
@@ -426,7 +448,7 @@ export function FormMembro({
                   label="Cargo"
                   value={cargo}
                   onChange={(e) => setCargo(e.target.value as CargoValue)}
-                  options={CARGO_OPTIONS.filter((o) => o.value !== "")}
+                  options={opcoesDeCargo}
                 />
               )}
               {!temAcesso && <input type="hidden" name="cargo" value="" />}

@@ -83,7 +83,13 @@ export async function loader({ params, context }: Route.LoaderArgs) {
   // Avatar (URL signed pra preview no FormMembro)
   const avatarSigned = await getMembroAvatarSignedUrl(membro);
 
-  return { membro, defaultValues, avatarSigned };
+  return {
+    membro,
+    defaultValues,
+    avatarSigned,
+    // Camada 1 do RBAC: esconde Administrador e Pastor de quem não é ADMIN.
+    podeAtribuirCargoPrivilegiado: user.cargo === "ADMIN",
+  };
 }
 
 /**
@@ -158,6 +164,7 @@ export default function MembrosEditar({ loaderData, actionData }: Route.Componen
       <FormMembro
         key={loaderData.membro.id}
         isEdit={true}
+        podeAtribuirCargoPrivilegiado={loaderData.podeAtribuirCargoPrivilegiado}
         defaultValues={{
           ...loaderData.defaultValues,
           id: loaderData.membro.id,

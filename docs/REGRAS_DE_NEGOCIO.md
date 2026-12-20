@@ -17,6 +17,20 @@ O cadastro, edição e atualização de membros e visitantes podem ser realizado
 
 `DISCIPULADOR` e `LIDER_MINISTERIO` operam com **escopo restrito** (ver matriz em `DESCRIÇÃO_DOS_MODULOS.md`).
 
+#### Atribuição de cargo (anti-escalonamento)
+
+Poder **escrever** um membro não é o mesmo que poder **definir o cargo** dele.
+Regras aplicadas por `assertCanAssignCargo` (`app/lib/rbac.server.ts`), camada 3:
+
+* Os cargos `ADMIN` e `PASTOR` só podem ser **concedidos ou revogados** por um `ADMIN`. Revogar também é restrito, senão um perfil operacional poderia rebaixar um administrador.
+* **Ninguém altera o próprio cargo, nem o `ADMIN`.** Isso fecha o caminho de escalonamento mais curto — editar o próprio cadastro — e evita rebaixamento acidental que deixe a instalação sem nenhum administrador. Promover alguém exige outra pessoa.
+* Os demais cargos (`SECRETARIO`, `FINANCEIRO`, `LIDER_MINISTERIO`) podem ser atribuídos por qualquer perfil com permissão de escrita.
+* A checagem só dispara quando o cargo **muda de fato**: salvar o formulário sem alterá-lo não exige ser `ADMIN`.
+
+Na UI (camada 1), `FormMembro` esconde as opções Administrador e Pastor de quem não é `ADMIN`. O select é sugestão, não defesa: o POST pode ser forjado, e quem recusa é o service.
+
+Relacionado: criar membro com `cargo` e `email` gera convite de acesso (RN-MEM-07), então permitir cargo livre entregaria junto o link de acesso administrativo.
+
 ### RN-MEM-02 — Restrição de Dados Sensíveis e LGPD
 
 * O sistema **não** coleta dados fiscais invasivos ou excessivos (como CPF ou RG), limitando-se ao tratamento de dados de identificação, contato e endereço residencial.

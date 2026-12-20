@@ -26,8 +26,14 @@ export function meta(_args: Route.MetaArgs) {
   return [{ title: "Cadastrar novo membro · Igreja Conect" }];
 }
 
-export async function loader(_args: Route.LoaderArgs) {
-  return null;
+export async function loader({ context }: Route.LoaderArgs) {
+  const user = context.get(userContext);
+  if (!user) {
+    throw new Response("Não autenticado.", { status: 401 });
+  }
+  // Camada 1 do RBAC: o form esconde Administrador e Pastor de quem não é
+  // ADMIN. A defesa real é `assertCanAssignCargo` no service.
+  return { podeAtribuirCargoPrivilegiado: user.cargo === "ADMIN" };
 }
 
 export async function action({ request, context }: Route.ActionArgs) {
@@ -127,7 +133,7 @@ type ConviteData = {
   membroNome: string;
 };
 
-export default function MembrosNovo({ actionData }: Route.ComponentProps) {
+export default function MembrosNovo({ actionData, loaderData }: Route.ComponentProps) {
   const [showModal, setShowModal] = useState(false);
   const [copied, setCopied] = useState(false);
   const [convite, setConvite] = useState<ConviteData | null>(null);
@@ -172,6 +178,7 @@ export default function MembrosNovo({ actionData }: Route.ComponentProps) {
     <div className="member-new-page" data-od-id="new-member-page">
       <FormMembro
         isEdit={false}
+        podeAtribuirCargoPrivilegiado={loaderData.podeAtribuirCargoPrivilegiado}
         formError={(actionData as { formError?: string } | undefined)?.formError}
         fieldErrors={(actionData as { fieldErrors?: Record<string, string[]> } | undefined)?.fieldErrors}
       />
