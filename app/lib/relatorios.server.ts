@@ -7,7 +7,9 @@
  * - Fluxo de Caixa
  * - Relatório Customizado
  */
+import type { Prisma } from "../../generated/prisma/client";
 import { prisma } from "~/db/prisma.server";
+import { formatCalendarDateBR, toIsoCalendarDate } from "./date";
 import type { SessionUser } from "./session.types";
 
 /**
@@ -310,13 +312,18 @@ export async function getRelatorioCustomizado(
     caixaId?: string;
     categoria?: string;
     tipo?: "ENTRADA" | "SAIDA";
+    status?: "PAGO" | "PENDENTE" | "AGENDADO";
+    /** Termo de busca por nome de membro ou beneficiário. */
+    membro?: string;
   },
 ) {
-  const where: any = {};
+  const where: Prisma.LancamentoWhereInput = {};
 
   if (filtros.dataInicio && filtros.dataFim) {
     where.dataCompetencia = {
       gte: filtros.dataInicio,
+      // `filtros.dataFim` chega como `23:59:59.999` (ver `parseFiltrosCustomizado`).
+      // Com meia-noite, este `lte` descartava o último dia inteiro do período.
       lte: filtros.dataFim,
     };
   }
@@ -326,11 +333,24 @@ export async function getRelatorioCustomizado(
   }
 
   if (filtros.categoria) {
-    where.categoria = filtros.categoria;
+    where.categoria = filtros.categoria as Prisma.LancamentoWhereInput["categoria"];
   }
 
   if (filtros.tipo) {
     where.tipo = filtros.tipo;
+  }
+
+  if (filtros.status) {
+    where.status = filtros.status;
+  }
+
+  if (filtros.membro) {
+    // Uma saída não tem membro vinculado, ela tem beneficiário. O mesmo campo
+    // da UI ("Membro / Fornecedor") precisa alcançar os dois.
+    where.OR = [
+      { membro: { nome: { contains: filtros.membro } } },
+      { beneficiario: { contains: filtros.membro } },
+    ];
   }
 
   const lancamentos = await prisma.lancamento.findMany({
@@ -338,12 +358,15 @@ export async function getRelatorioCustomizado(
     include: {
       caixa: { select: { nome: true } },
     },
-    orderBy: { dataCompetencia: "desc" },
+    // Sem `take`: o relatório mostra toda a movimentação do período.
+    // Desempate por `createdAt` porque `dataCompetencia` é data de calendário e
+    // não distingue lançamentos do mesmo dia.
+    orderBy: [{ dataCompetencia: "desc" }, { createdAt: "desc" }],
   });
 
   const lancamentosFormatados = lancamentos.map((l) => ({
     id: l.id,
-    data: l.dataCompetencia.toISOString().split("T")[0],
+    data: formatCalendarDateBR(l.dataCompetencia),
     tipo: l.tipo,
     categoria: formatCategoriaNome(l.categoria),
     descricao: l.descricao || "-",
@@ -362,13 +385,17 @@ export async function getRelatorioCustomizado(
 
   return {
     filtros: {
-      dataInicio: filtros.dataInicio?.toISOString().split("T")[0],
-      dataFim: filtros.dataFim?.toISOString().split("T")[0],
+      dataInicio: filtros.dataInicio
+        ? toIsoCalendarDate(filtros.dataInicio)
+        : undefined,
+      dataFim: filtros.dataFim ? toIsoCalendarDate(filtros.dataFim) : undefined,
       caixaId: filtros.caixaId,
       categoria: filtros.categoria
         ? formatCategoriaNome(filtros.categoria)
         : undefined,
       tipo: filtros.tipo,
+      status: filtros.status,
+      membro: filtros.membro,
     },
     lancamentos: lancamentosFormatados,
     totais: {
@@ -413,10 +440,17 @@ function getCategoriaColor(categoria: string): string {
 function csvEscape(value: string | number | null | undefined): string {
   if (value === null || value === undefined) return "";
   const str = String(value);
-  if (/[",\n\r]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
+
+  // Proteção contra injeção de fórmula (CSV injection): Excel e LibreOffice
+  // interpretam como fórmula qualquer célula iniciada por `=`, `+`, `-` ou `@`.
+  // Um beneficiário chamado `=cmd|...` viraria código ao abrir o arquivo.
+  // O apóstrofo força leitura como texto e não aparece na célula.
+  const protegido = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+
+  if (/[",\n\r]/.test(protegido)) {
+    return `"${protegido.replace(/"/g, '""')}"`;
   }
-  return str;
+  return protegido;
 }
 
 /**
@@ -460,10 +494,11 @@ export async function exportarLancamentosCSV(
     caixaId?: string;
     categoria?: string;
     tipo?: "ENTRADA" | "SAIDA";
+    status?: "PAGO" | "PENDENTE" | "AGENDADO";
+    membro?: string;
   },
 ): Promise<string> {
-  // RBAC: SECRETARIO não vê dízimos
-  const where: Record<string, unknown> = {};
+  const where: Prisma.LancamentoWhereInput = {};
   if (filtros.dataInicio && filtros.dataFim) {
     where.dataCompetencia = {
       gte: filtros.dataInicio,
@@ -471,15 +506,27 @@ export async function exportarLancamentosCSV(
     };
   }
   if (filtros.caixaId) where.caixaId = filtros.caixaId;
-  if (filtros.categoria) where.categoria = filtros.categoria;
-  if (filtros.tipo) where.tipo = filtros.tipo;
-  if (user.cargo === "SECRETARIO") {
-    where.categoria = { not: "DIZIMO" };
+  if (filtros.categoria) {
+    where.categoria = filtros.categoria as Prisma.LancamentoWhereInput["categoria"];
   }
+  if (filtros.tipo) where.tipo = filtros.tipo;
+  if (filtros.status) where.status = filtros.status;
+  if (filtros.membro) {
+    where.OR = [
+      { membro: { nome: { contains: filtros.membro } } },
+      { beneficiario: { contains: filtros.membro } },
+    ];
+  }
+  // Nota: não há filtro de dízimo aqui de propósito. `RELATORIOS_CARGOS`
+  // (`rbac.server.ts:213`) é idêntico a `DIZIMO_CARGOS`, então quem chega a
+  // exportar já pode ver dízimos. Havia um ramo `if (user.cargo ===
+  // "SECRETARIO")` que era código morto (SECRETARIO não acessa relatórios) e
+  // que **sobrescrevia** a categoria escolhida pelo usuário.
 
   const lancamentos = await prisma.lancamento.findMany({
     where,
-    orderBy: { dataCompetencia: "asc" },
+    // Mesma ordenação da tela, para que CSV e página não divirjam.
+    orderBy: [{ dataCompetencia: "desc" }, { createdAt: "desc" }],
     include: {
       caixa: { select: { nome: true } },
       membro: { select: { nome: true } },
@@ -495,11 +542,12 @@ export async function exportarLancamentosCSV(
     "valorCentavos",
     "caixa",
     "membro",
+    "beneficiario",
     "status",
   ];
 
   const rows = lancamentos.map((l) => [
-    l.dataCompetencia.toISOString().split("T")[0],
+    formatCalendarDateBR(l.dataCompetencia),
     l.descricao,
     formatCategoriaNome(l.categoria),
     l.tipo,
@@ -507,6 +555,7 @@ export async function exportarLancamentosCSV(
     l.valorCentavos,
     l.caixa.nome,
     l.membro?.nome ?? "",
+    l.beneficiario ?? "",
     l.status,
   ]);
 

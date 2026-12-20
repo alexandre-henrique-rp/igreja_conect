@@ -7,13 +7,15 @@
  */
 import { Form, Link } from "react-router";
 import { listarCaixasParaSelect } from "~/lib/caixas.server";
+import { todayInSaoPaulo } from "~/lib/date";
 import { formatBRLFromCents } from "~/lib/money-format";
 import { assertCanSeeRelatorios } from "~/lib/rbac.server";
 import {
   exportarLancamentosCSV,
   getRelatorioCustomizado,
 } from "~/lib/relatorios.server";
-import { CATEGORIAS_LANCAMENTO } from "~/lib/schemas/lancamentos";
+import { CATEGORIAS_LANCAMENTO, STATUS_LANCAMENTO } from "~/lib/schemas/lancamentos";
+import { parseFiltrosCustomizado } from "~/lib/schemas/relatorios";
 import { userContext } from "~/lib/user-context";
 import type { Route } from "./+types/financeiro.relatorios.customizado";
 
@@ -32,27 +34,19 @@ export async function action({ request, context }: Route.ActionArgs) {
   if (!user) throw new Response("Não autenticado.", { status: 401 });
   assertCanSeeRelatorios(user);
 
+  // Os filtros vêm pelos campos ocultos do formulário de exportação, lidos com
+  // o **mesmo** parser do loader. Antes cada lado montava os filtros por conta
+  // própria, então o CSV podia não bater com a tela.
   const formData = await request.formData();
-  const dataInicio = formData.get("dataInicio");
-  const dataFim = formData.get("dataFim");
-  const caixaId = formData.get("caixaId");
-  const categoria = formData.get("categoria");
-  const tipo = formData.get("tipo");
+  const comoQuery = new URLSearchParams();
+  for (const [chave, valor] of formData) {
+    if (typeof valor === "string") comoQuery.set(chave, valor);
+  }
+  const filtros = parseFiltrosCustomizado(comoQuery);
 
-  const csv = await exportarLancamentosCSV(user, {
-    dataInicio:
-      typeof dataInicio === "string" && dataInicio
-        ? new Date(dataInicio)
-        : undefined,
-    dataFim:
-      typeof dataFim === "string" && dataFim ? new Date(dataFim) : undefined,
-    caixaId: typeof caixaId === "string" && caixaId ? caixaId : undefined,
-    categoria:
-      typeof categoria === "string" && categoria ? categoria : undefined,
-    tipo: tipo === "ENTRADA" || tipo === "SAIDA" ? tipo : undefined,
-  });
+  const csv = await exportarLancamentosCSV(user, filtros);
 
-  const filename = `lancamentos-${new Date().toISOString().split("T")[0]}.csv`;
+  const filename = `lancamentos-${todayInSaoPaulo()}.csv`;
   return new Response(csv, {
     status: 200,
     headers: {
@@ -67,39 +61,22 @@ export async function loader({ context, request }: Route.LoaderArgs) {
   if (!user) throw new Response("Não autenticado.", { status: 401 });
   assertCanSeeRelatorios(user);
 
-  const url = new URL(request.url);
-  const dataInicioParam = url.searchParams.get("dataInicio");
-  const dataFimParam = url.searchParams.get("dataFim");
-  const caixaIdParam = url.searchParams.get("caixaId");
-  const categoriaParam = url.searchParams.get("categoria");
-  const tipoParam = url.searchParams.get("tipo") as "ENTRADA" | "SAIDA" | null;
-
-  const hoje = new Date();
-  const dataInicio = dataInicioParam
-    ? new Date(dataInicioParam)
-    : new Date(hoje.getFullYear(), hoje.getMonth(), 1);
-  const dataFim = dataFimParam
-    ? new Date(dataFimParam)
-    : new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0);
+  const filtros = parseFiltrosCustomizado(new URL(request.url).searchParams);
 
   const [dados, caixas] = await Promise.all([
-    getRelatorioCustomizado(user, {
-      dataInicio,
-      dataFim,
-      caixaId: caixaIdParam || undefined,
-      categoria: categoriaParam || undefined,
-      tipo: tipoParam || undefined,
-    }),
+    getRelatorioCustomizado(user, filtros),
     listarCaixasParaSelect(user),
   ]);
 
   return {
     user,
-    dataInicioISO: dataInicio.toISOString().split("T")[0],
-    dataFimISO: dataFim.toISOString().split("T")[0],
-    caixaSelecionado: caixaIdParam ?? "",
-    categoriaSelecionada: categoriaParam ?? "",
-    tipoSelecionado: tipoParam ?? "",
+    dataInicioISO: filtros.dataInicioISO,
+    dataFimISO: filtros.dataFimISO,
+    caixaSelecionado: filtros.caixaId ?? "",
+    categoriaSelecionada: filtros.categoria ?? "",
+    tipoSelecionado: filtros.tipo ?? "",
+    statusSelecionado: filtros.status ?? "",
+    membroBuscado: filtros.membro ?? "",
     caixas,
     kpis: {
       totalEntradasCentavos: dados.totais.entradasCentavos,
@@ -187,6 +164,8 @@ export default function RelatorioCustomizadoPage({
     caixaSelecionado,
     categoriaSelecionada,
     tipoSelecionado,
+    statusSelecionado,
+    membroBuscado,
     caixas,
   } = loaderData;
 
@@ -227,6 +206,8 @@ export default function RelatorioCustomizadoPage({
               value={categoriaSelecionada}
             />
             <input type="hidden" name="tipo" value={tipoSelecionado} />
+            <input type="hidden" name="status" value={statusSelecionado} />
+            <input type="hidden" name="membro" value={membroBuscado} />
             <button
               type="submit"
               className="flex items-center bg-surface border border-border text-fg rounded-lg h-10 px-4 font-medium hover:bg-surface-2 transition-colors shadow-sm"
@@ -239,12 +220,12 @@ export default function RelatorioCustomizadoPage({
         </div>
       </div>
 
-      {/* Bento Grid Filtros + KPIs */}
-      <Form
-        method="get"
-        className="grid grid-cols-1 md:grid-cols-12 gap-6 mb-8"
-      >
-        <div className="md:col-span-8 bg-surface border border-border rounded-xl p-6 shadow-sm hover:shadow-md transition-all duration-300">
+      {/* Bento Grid Filtros + KPIs.
+          Os KPIs ficam FORA do <Form>: são resultado, não entrada. Dentro do
+          formulário, qualquer botão futuro ali dispararia o filtro. */}
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-6 mb-8">
+        <Form method="get" className="md:col-span-8">
+          <div className="bg-surface border border-border rounded-xl p-6 shadow-sm hover:shadow-md transition-all duration-300">
           <div className="flex items-center space-x-2 mb-6">
             <span className="text-accent">{IconFilter}</span>
             <h3 className="text-lg font-semibold text-fg">Filtros Avançados</h3>
@@ -276,9 +257,11 @@ export default function RelatorioCustomizadoPage({
               <select
                 name="tipo"
                 className="w-full bg-surface-2 border border-border rounded-lg h-10 px-3 text-sm focus:ring-2 focus:ring-accent outline-none transition-all"
-                defaultValue={tipoSelecionado || "all"}
+                defaultValue={tipoSelecionado}
               >
-                <option value="all">Todos os tipos</option>
+                {/* Valor vazio significa "sem filtro". O sentinel "all"
+                    chegava ao Prisma como enum inválido e zerava o resultado. */}
+                <option value="">Todos os tipos</option>
                 <option value="ENTRADA">Entradas</option>
                 <option value="SAIDA">Saídas</option>
               </select>
@@ -290,9 +273,9 @@ export default function RelatorioCustomizadoPage({
               <select
                 name="categoria"
                 className="w-full bg-surface-2 border border-border rounded-lg h-10 px-3 text-sm focus:ring-2 focus:ring-accent outline-none transition-all"
-                defaultValue={categoriaSelecionada || "all"}
+                defaultValue={categoriaSelecionada}
               >
-                <option value="all">Todas as categorias</option>
+                <option value="">Todas as categorias</option>
                 {CATEGORIAS_LANCAMENTO.map((cat) => (
                   <option key={cat} value={cat}>
                     {cat}
@@ -305,8 +288,10 @@ export default function RelatorioCustomizadoPage({
                 Membro / Fornecedor
               </label>
               <input
+                name="membro"
+                defaultValue={membroBuscado}
                 className="w-full bg-surface-2 border border-border rounded-lg h-10 px-3 text-sm focus:ring-2 focus:ring-accent outline-none transition-all"
-                placeholder="Nome do membro..."
+                placeholder="Nome do membro ou beneficiário..."
                 type="text"
               />
             </div>
@@ -317,9 +302,9 @@ export default function RelatorioCustomizadoPage({
               <select
                 name="caixaId"
                 className="w-full bg-surface-2 border border-border rounded-lg h-10 px-3 text-sm focus:ring-2 focus:ring-accent outline-none transition-all"
-                defaultValue={caixaSelecionado || "all"}
+                defaultValue={caixaSelecionado}
               >
-                <option value="all">Todos os caixas</option>
+                <option value="">Todos os caixas</option>
                 {caixas.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.nome}
@@ -332,16 +317,36 @@ export default function RelatorioCustomizadoPage({
               <select
                 name="status"
                 className="w-full bg-surface-2 border border-border rounded-lg h-10 px-3 text-sm focus:ring-2 focus:ring-accent outline-none transition-all"
-                defaultValue="all"
+                defaultValue={statusSelecionado}
               >
-                <option value="all">Todos os status</option>
-                <option value="PAGO">Pago</option>
-                <option value="PENDENTE">Pendente</option>
-                <option value="AGENDADO">Agendado</option>
+                <option value="">Todos os status</option>
+                {STATUS_LANCAMENTO.map((st) => (
+                  <option key={st} value={st}>
+                    {st.charAt(0) + st.slice(1).toLowerCase()}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
+
+          {/* Sem botão de submit, o filtro só era enviado apertando Enter
+              dentro de um input de texto. */}
+          <div className="flex items-center gap-3 mt-6 pt-4 border-t border-surface-2">
+            <button
+              type="submit"
+              className="inline-flex items-center h-10 px-5 rounded-lg bg-accent text-white text-sm font-semibold hover:bg-accent-strong transition-colors"
+            >
+              Aplicar filtros
+            </button>
+            <Link
+              to="/app/financeiro/relatorios/customizado"
+              className="text-sm font-medium text-muted hover:text-accent transition-colors"
+            >
+              Limpar
+            </Link>
+          </div>
         </div>
+        </Form>
 
         <div className="md:col-span-4 grid grid-rows-2 gap-6">
           <div className="bg-surface border border-border rounded-xl p-6 shadow-sm flex flex-col justify-between">
@@ -405,7 +410,7 @@ export default function RelatorioCustomizadoPage({
             </div>
           </div>
         </div>
-      </Form>
+      </div>
 
       {/* Tabela Lançamentos Consolidados */}
       <div className="bg-surface border border-border rounded-xl shadow-sm overflow-hidden mb-8">
