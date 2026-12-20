@@ -662,3 +662,51 @@ carregamento de relatório, e ainda renderiza todas as linhas em HTML sem limite
 
 Recomendação: `@@index([dataCompetencia])` no model `Lancamento`. É mudança de
 schema, então precisa de decisão.
+
+---
+
+# Fase 6 — Escalonamento de privilégio (CRÍTICO, corrigido)
+
+## O caminho de ataque, confirmado em código
+
+1. Um SECRETARIO abre `/app/membros/<próprio id>/editar`.
+2. Troca o cargo para ADMIN e salva.
+3. `assertCanWriteMembers` passa, porque só verifica se existe *algum* cargo.
+4. `getMembroById` aceita o próprio id, então o escopo não barra.
+5. `updateMembro` grava `cargo: "ADMIN"` sem checar quem está atribuindo.
+6. Na requisição seguinte, `getUserFromRequest` relê o cargo do banco: a pessoa
+   volta como administrador.
+
+Agrava: criar membro com `cargo` e `email` gera convite de acesso na resposta
+(RN-MEM-07), então o caminho de criação entregava o link junto.
+
+## Correção em duas camadas
+
+**Camada 3 — `assertCanAssignCargo`:**
+
+| Regra | Motivo |
+|---|---|
+| Sem cargo, não atribui nada | Base |
+| ADMIN e PASTOR só por ADMIN | Impede promoção lateral |
+| Revogar ADMIN/PASTOR também só por ADMIN | Sem o parâmetro `cargoAtual`, um SECRETARIO poderia **rebaixar** um administrador |
+| Ninguém altera o próprio cargo, nem ADMIN | Fecha o caminho mais curto e evita rebaixamento acidental que deixe a instalação sem administrador |
+| Só dispara quando o cargo muda | Salvar o formulário sem mexer no cargo não exige ser ADMIN |
+
+**Camada 1 — `FormMembro`:** as opções Administrador e Pastor são filtradas pelo
+cargo do autor, informado pelos loaders de `membros.novo` e `membros.$id.editar`.
+O select é sugestão, não defesa: o POST pode ser forjado.
+
+## Achado extra — default do formulário era ADMIN
+
+`FormMembro` tinha `return "ADMIN"` como valor inicial do state de cargo. Todo
+membro novo marcado com "Dar acesso ao sistema" já vinha **pré-selecionado como
+Administrador**. Bastava não reparar no campo para criar um administrador.
+Agora cai na primeira opção disponível ao autor.
+
+## Verificação
+
+Removi temporariamente a chamada em `updateMembro`: 5 testes falharam, entre eles
+"SECRETARIO não consegue se promover a ADMIN editando o próprio cadastro".
+Restaurando, voltaram a passar. Os testes não passam por vácuo.
+
+30 testes no total: 18 unitários do helper, 9 de integração nos services e 3 de UI.

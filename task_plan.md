@@ -4,10 +4,10 @@
 Corrigir os bugs da auditoria do Igreja Conect (RR7 + Prisma + SQLite), em ordem de severidade e depois os itens de frontend/CSS, com cada fase entregando um incremento funcional e testável, escrevendo o teste que falha antes da correção (TDD).
 
 ## Next Step
-Fase 6: criar `assertCanAssignCargo` em `app/lib/rbac.server.ts` e chamá-la em `createMembro` e `updateMembro`, com teste que falha antes provando que SECRETARIO consegue se promover a ADMIN.
+Fase 7: `assignDisciple` e `unassignDisciple` (`discipleship.server.ts:120,199`) devem chamar `getMembroById(discipuloId, user)` antes de gravar, e `api/search.ts:33` deve aplicar o escopo de `listMembros` e exigir cargo não nulo.
 
 ## Current Phase
-Phase 6
+Phase 7
 
 ## Phases
 
@@ -93,13 +93,17 @@ Phase 6
 
 
 ### Phase 6: Escalonamento de privilégio crítico (C1)
-- [ ] Criar `assertCanAssignCargo` em `app/lib/rbac.server.ts` (só ADMIN define ADMIN ou PASTOR)
-- [ ] Bloquear alteração de cargo no próprio registro
-- [ ] Chamar a função em `createMembro` e `updateMembro` (`app/lib/members.server.ts` ~282 e ~389)
-- [ ] Remover `cargo` do payload quando o usuário não for ADMIN
-- [ ] Testes: SECRETARIO recebe 403 ao definir cargo=ADMIN no create e no edit, incluindo autoedição
-- [ ] Demo: usuário não-admin não consegue elevar privilégio
-- **Status:** pending
+- [x] `assertCanAssignCargo` criada em `app/lib/rbac.server.ts`: só ADMIN concede ou revoga ADMIN e PASTOR
+- [x] Alteração do próprio cargo bloqueada para todos, inclusive ADMIN (evita ficar sem administrador)
+- [x] Parâmetro `cargoAtual` impede que perfil operacional **rebaixe** um ADMIN
+- [x] Chamada em `createMembro` e `updateMembro`; só dispara quando o cargo muda de fato
+- [x] Camada 1: `FormMembro` filtra Administrador e Pastor pelo cargo do autor, via loader das 2 rotas
+- [x] Extra: default do state era `"ADMIN"` fixo, pré-marcando todo membro novo como Administrador
+- [x] Testes: 18 unitários do helper + 9 de integração + 3 de UI
+- [x] Verificado removendo a checagem: 5 testes falham e voltam a passar
+- [x] Regra documentada em RN-MEM-01
+- [x] Demo: `npm test` verde — 114 arquivos, 1244 testes
+- **Status:** complete
 
 ### Phase 7: IDOR e escopo de alta severidade (A1, A2)
 - [ ] A1: `assignDisciple` e `unassignDisciple` (`app/lib/discipleship.server.ts` ~120, ~199) chamam `getMembroById(discipuloId, user)` antes de agir
