@@ -37,24 +37,56 @@ export const prismaTest: PrismaClient = new Proxy({} as PrismaClient, {
 
 /** Apaga dados de todas as tabelas. Barato. */
 export async function resetTestDb(): Promise<void> {
+  // Ordem importa: filhas antes das mães, porque as foreign keys estão ativas.
+  //
+  // A lista anterior tinha saído de sincronia com o schema: apontava para
+  // `config_acolhimento`, que não existe (o nome real é `configuracoes_gerais`),
+  // e ignorava 16 das 28 tabelas, o que fazia o helper quebrar com
+  // `no such table`.
+  //
+  // Tudo roda num único `$transaction`: no SQLite cada escrita fora de
+  // transação é um commit com fsync próprio, o que custava cerca de 400ms por
+  // tabela e estourava o timeout de 10s do `beforeEach` (112s → 7s).
+  //
+  // `jobs` fica de fora de propósito: quem a manipula é o worker de storage.
   const tables = [
     "sessions",
+    "audit_log",
+    "convite_tokens",
     "alerta_destinatarios",
     "alertas",
+    "escala_voluntarios",
+    "escalas",
+    "cultos",
+    "eventos",
+    "indisponibilidades_membro",
+    "atividades_ministerio",
+    "funcoes_ministerio",
     "ministerio_membros",
-    "ministerios",
+    "membro_celulas",
+    "celulas",
+    "requisicoes_compra",
     "movimentacoes_estoque",
     "manutencoes_ativo",
     "itens_estoque",
     "transferencias_caixa",
     "lancamentos",
     "caixas",
-    "config_acolhimento",
+    "registros_acolhimento",
+    "uploads",
+    "configuracoes_gerais",
+    "ministerios",
     "membros",
   ];
-  for (const t of tables) {
-    await getClient().$executeRawUnsafe(`DELETE FROM ${t}`);
-  }
+  // `membros.discipuladorId` referencia `membros.id` com `ON DELETE RESTRICT`
+  // (autorreferência). Com vínculos de discipulado criados pelo seed, o
+  // `DELETE FROM membros` viola a constraint. Zerar o vínculo antes resolve
+  // sem desligar a checagem de foreign key.
+  const client = getClient();
+  await client.$transaction([
+    client.$executeRawUnsafe(`UPDATE membros SET discipuladorId = NULL`),
+    ...tables.map((t) => client.$executeRawUnsafe(`DELETE FROM ${t}`)),
+  ]);
 }
 
 /**

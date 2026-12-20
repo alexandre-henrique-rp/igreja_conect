@@ -88,16 +88,23 @@ describe("mascaraBRL", () => {
   });
 });
 
+/**
+ * `Intl.NumberFormat("pt-BR", { style: "currency" })` emite U+00A0 (espaço
+ * não separável) depois de "R$", não espaço comum. Comparar com espaço ASCII
+ * falha com duas strings visualmente idênticas.
+ */
+const semNbsp = (s: string): string => s.replace(/\u00a0/g, " ");
+
 describe("formatBRLFromCents (re-export)", () => {
   it("0 → 'R$ 0,00'", () => {
-    expect(formatBRLFromCents(0)).toBe("R$ 0,00");
+    expect(semNbsp(formatBRLFromCents(0))).toBe("R$ 0,00");
   });
 
   it("5000 → 'R$ 50,00'", () => {
-    expect(formatBRLFromCents(5000)).toBe("R$ 50,00");
+    expect(semNbsp(formatBRLFromCents(5000))).toBe("R$ 50,00");
   });
 
   it("123456 → 'R$ 1.234,56'", () => {
-    expect(formatBRLFromCents(123456)).toBe("R$ 1.234,56");
+    expect(semNbsp(formatBRLFromCents(123456))).toBe("R$ 1.234,56");
   });
 });

@@ -24,9 +24,11 @@ describe("<ConfigAcolhimentoCard />", () => {
     const html = renderCard({
       config: { tipo: "MEMBRO", nome: "João Paulo" },
     });
-    expect(html).toContain("Responsável pelo acolhimento");
+    // O rótulo usa maiúscula em "Acolhimento" (`ConfigAcolhimentoCard.tsx:92`)
+    // e o badge mostra o label "Membro", não o enum.
+    expect(html).toContain("Responsável pelo Acolhimento");
     expect(html).toContain("João Paulo");
-    expect(html).toContain("MEMBRO");
+    expect(html).toContain("Membro");
   });
 
   it("renderiza responsável com tipo MINISTERIO quando config presente", () => {
@@ -34,7 +36,8 @@ describe("<ConfigAcolhimentoCard />", () => {
       config: { tipo: "MINISTERIO", nome: "Ministério de Louvor" },
     });
     expect(html).toContain("Ministério de Louvor");
-    expect(html).toContain("MINISTERIO");
+    // Label, não enum (`ConfigAcolhimentoCard.tsx:103`).
+    expect(html).toContain("Ministério");
   });
 
   it("renderiza tipo como badge estilizado", () => {
@@ -42,7 +45,7 @@ describe("<ConfigAcolhimentoCard />", () => {
       config: { tipo: "MEMBRO", nome: "Maria" },
     });
     // Esperamos um badge/tag visual para o tipo
-    expect(html).toContain("MEMBRO");
+    expect(html).toContain("Membro");
     // Deve ter alguma classe de estilo no elemento do tipo
     expect(html).toContain("bg-");
   });
@@ -50,7 +53,9 @@ describe("<ConfigAcolhimentoCard />", () => {
   it("quando config é undefined, mostra InfoBox warning", () => {
     const html = renderCard({ config: undefined });
     expect(html).toContain("Nenhum responsável configurado");
-    expect(html).toContain('role="note"');
+    // O branch sem config deixou de usar `<InfoBox role="note">` no redesenho e
+    // passou a ser markup próprio com token de warning (`:37`).
+    expect(html).toContain("bg-warning-soft");
   });
 
   it("quando config é null, mostra InfoBox warning", () => {

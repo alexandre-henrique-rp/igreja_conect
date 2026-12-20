@@ -106,6 +106,18 @@ async function makeAuthUser(cargo: Cargo = "ADMIN"): Promise<{
   return { id: m.id, nome: m.nome, cargo };
 }
 
+/**
+ * `data(valor, init)` devolve `DataWithResponseInit`, não uma `Response`.
+ * Estes helpers leem o corpo e o status sem depender do formato interno.
+ */
+function resultData(res: unknown): any {
+  return (res as { data?: unknown }).data ?? res;
+}
+
+function resultStatus(res: unknown): number | undefined {
+  return (res as { init?: { status?: number } }).init?.status;
+}
+
 describe("membros.$id.editar — loader (S02-T08)", () => {
   it("happy path: ADMIN lê membro e retorna dados para defaultValues", async () => {
     const m = await makeMembro({ nome: "Maria Editável" });
@@ -181,15 +193,12 @@ describe("membros.$id.editar — action (S02-T08)", () => {
     const user = await makeAuthUser();
     const request = makePostRequest({ nome: "" });
 
-    try {
-      await action(args(request, user, { id: m.id }));
-      expect.fail("deveria ter lançado");
-    } catch (e) {
-      const res = e as Response;
-      expect(res.status).toBe(422);
-      const body = await res.json();
-      expect(body.fieldErrors?.nome).toBeTruthy();
-    }
+    // A action **devolve** `data(..., { status: 422 })` em vez de lançar, que é
+    // o padrão correto: só assim `actionData.fieldErrors` chega ao formulário.
+    // Com `throw`, o usuário veria o ErrorBoundary.
+    const res = await action(args(request, user, { id: m.id }));
+    expect(resultStatus(res)).toBe(422);
+    expect(resultData(res).fieldErrors?.nome).toBeTruthy();
   });
 
   it("dataBatismo < dataConversao no update: 422 com fieldError", async () => {
@@ -200,15 +209,11 @@ describe("membros.$id.editar — action (S02-T08)", () => {
       dataBatismo: "2020-05-10",
     });
 
-    try {
-      await action(args(request, user, { id: m.id }));
-      expect.fail("deveria ter lançado");
-    } catch (e) {
-      const body = await (e as Response).json();
-      expect(body.fieldErrors?.dataBatismo).toBe(
-        "Data de batismo não pode ser anterior à data de conversão."
-      );
-    }
+    const res = await action(args(request, user, { id: m.id }));
+    expect(resultStatus(res)).toBe(422);
+    expect(resultData(res).fieldErrors?.dataBatismo).toBe(
+      "Data de batismo não pode ser anterior à data de conversão."
+    );
   });
 
   it("GATE LGPD: rejeita cpf no update via Zod .strict()", async () => {
@@ -216,12 +221,18 @@ describe("membros.$id.editar — action (S02-T08)", () => {
     const user = await makeAuthUser();
     const request = makePostRequest({ nome: "Maria", cpf: "529.982.247-25" });
 
-    await expect(action(args(request, user, { id: m.id }))).rejects.toThrow();
+    // `.strict()` rejeita a chave desconhecida, e a action devolve 422 em vez
+    // de lançar. O gate continua valendo: o update não acontece.
+    const res = await action(args(request, user, { id: m.id }));
+    expect(resultStatus(res)).toBe(422);
   });
 
   it("membro inexistente → 404", async () => {
     const user = await makeAuthUser();
-    const request = makePostRequest({ nome: "X" });
+    // `nome` precisa ter 2+ caracteres: com "X" o Zod barra antes e a action
+    // devolve 422, sem nunca chegar em `updateMembro`, que é quem lança
+    // `NotFoundError`.
+    const request = makePostRequest({ nome: "Xavier" });
     await expect(
       action(
         args(request, user, {

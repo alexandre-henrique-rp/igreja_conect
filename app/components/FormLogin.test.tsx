@@ -44,16 +44,19 @@ describe("<FormLogin />", () => {
     expect(html).toContain('id="main-content"');
   });
 
-  it("renderiza h1 'IgrejaConnect'", () => {
+  it("renderiza a marca 'Igreja Conect'", () => {
     const html = renderForm();
     expect(html).toContain("<h1");
-    expect(html).toContain("IgrejaConnect");
+    // A marca é "Igreja Conect", com espaço, e aparece nos dois lados do
+    // layout split (`FormLogin.tsx:207,240`). "IgrejaConnect" nunca existiu.
+    expect(html).toContain("Igreja Conect");
   });
 
-  it("renderiza h2 'Bem-vindo de volta'", () => {
+  it("renderiza 'Bem-vindo de volta' e o h1 de acesso", () => {
     const html = renderForm();
-    expect(html).toContain("<h2");
+    // O layout split usa dois `<h1>` (`:217,243`); não há mais `<h2>`.
     expect(html).toContain("Bem-vindo de volta");
+    expect(html).toContain("Acessar conta");
   });
 
   it("renderiza form com method='post' action='/login'", () => {

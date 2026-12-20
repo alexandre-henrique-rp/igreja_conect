@@ -42,12 +42,19 @@ function userWith(cargo: string | null, id = "u-" + cargo): SessionUser {
   return { id, nome: `User ${cargo}`, cargo };
 }
 
-async function makeMembro(opts: { nome: string; cargo?: "LIDER_MINISTERIO" | "ADMIN" | "PASTOR" | "SECRETARIO" | "FINANCEIRO" | "LIDER_MINISTERIO" | null; discipuladorId?: string | null }) {
+async function makeMembro(opts: { nome: string; cargo?: "LIDER_MINISTERIO" | "ADMIN" | "PASTOR" | "SECRETARIO" | "FINANCEIRO" | "LIDER_MINISTERIO" | null; discipuladorId?: string | null; isDiscipulador?: boolean }) {
   const m = await prismaTest.membro.create({
     data: {
       nome: opts.nome,
       cargo: opts.cargo ?? null,
       discipuladorId: opts.discipuladorId ?? null,
+      // Este arquivo testa a **rota**, não a regra da flag: nenhum caso aqui
+      // verifica "membro não marcado como discipulador". Como `assignDisciple`
+      // (`discipleship.server.ts:145`) exige a flag no alvo antes de checar
+      // loop e limite, o default local é `true` para que os testes alcancem a
+      // regra que pretendem exercitar. A regra da flag em si está coberta em
+      // `app/lib/discipleship.server.test.ts`.
+      isDiscipulador: opts.isDiscipulador ?? true,
     },
   });
   return { id: m.id };

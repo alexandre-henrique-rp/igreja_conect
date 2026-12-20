@@ -8,6 +8,7 @@ import { describe, it, expect } from "vitest";
 import { createRoutesStub } from "react-router";
 import { renderToString } from "react-dom/server";
 import { FormMembro, type FormMembroDefaultValues } from "./FormMembro";
+import { ToastProvider } from "./ToastProvider";
 
 function renderForm(
   props: Partial<Parameters<typeof FormMembro>[0]> = {}
@@ -15,7 +16,13 @@ function renderForm(
   const Stub = createRoutesStub([
     {
       path: "/",
-      Component: () => <FormMembro isEdit={false} {...props} />,
+      // `FormMembro` usa `useToast` (`FormMembro.tsx:131`), que exige o provider.
+      // A dependência entrou em `4faa6db2` sem atualizar este teste.
+      Component: () => (
+        <ToastProvider>
+          <FormMembro isEdit={false} {...props} />
+        </ToastProvider>
+      ),
     },
   ]);
   return renderToString(<Stub initialEntries={["/"]} />);

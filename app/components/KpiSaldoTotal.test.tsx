@@ -15,7 +15,12 @@ function renderKpi(props: { saldoCentavos: number; totalCaixas: number; classNam
       Component: () => <KpiSaldoTotal {...props} />,
     },
   ]);
-  return renderToString(<Stub initialEntries={["/"]} />);
+  // Normaliza duas particularidades do SSR antes de comparar texto:
+  // 1. `Intl.NumberFormat("pt-BR")` emite U+00A0 depois de "R$", não espaço comum.
+  // 2. React insere `<!-- -->` entre interpolações adjacentes.
+  return renderToString(<Stub initialEntries={["/"]} />)
+    .replace(/\u00a0/g, " ")
+    .replace(/<!-- -->/g, "");
 }
 
 describe("<KpiSaldoTotal />", () => {

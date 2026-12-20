@@ -5,6 +5,7 @@
  * Testes de renderização real são feitos via E2E.
  */
 import { describe, it, expect } from "vitest";
+import { parseBRLToCents } from "~/lib/money-format";
 
 describe("FormTransferencia types", () => {
   it("CaixaOption tem campos corretos", () => {
@@ -31,15 +32,9 @@ describe("FormTransferencia types", () => {
   });
 
   it("parseBRLToCents converte string BRL para centavos", () => {
-    const parseBRLToCents = (raw: string): number | null => {
-      if (typeof raw !== "string") return null;
-      const cleaned = raw.replace(/R\$\s*/gi, "").replace(/\s/g, "");
-      const normalized = cleaned.includes(",") ? cleaned.replace(",", ".") : cleaned;
-      const parsed = Number(normalized);
-      if (!Number.isFinite(parsed) || parsed < 0) return null;
-      return Math.round(parsed * 100);
-    };
-
+    // Usa o helper real em vez de uma reimplementação. A cópia anterior não
+    // removia o separador de milhar, então "1.234,56" virava "1.234.56" e
+    // `Number()` devolvia NaN. O teste nunca exercitou o código de produção.
     expect(parseBRLToCents("100,00")).toBe(10000);
     expect(parseBRLToCents("1.234,56")).toBe(123456);
     expect(parseBRLToCents("")).toBeNull();
@@ -89,15 +84,7 @@ describe("FormTransferencia types", () => {
   });
 
   it("valor negativo nao passa validacao", () => {
-    const parseBRLToCents = (raw: string): number | null => {
-      if (typeof raw !== "string") return null;
-      const cleaned = raw.replace(/R\$\s*/gi, "").replace(/\s/g, "");
-      const normalized = cleaned.includes(",") ? cleaned.replace(",", ".") : cleaned;
-      const parsed = Number(normalized);
-      if (!Number.isFinite(parsed) || parsed < 0) return null;
-      return Math.round(parsed * 100);
-    };
-
+    // Mesma correção do caso acima: usa o helper real, não uma cópia local.
     expect(parseBRLToCents("-50,00")).toBeNull();
     expect(parseBRLToCents("0")).toBe(0);
   });

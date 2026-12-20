@@ -16,20 +16,25 @@
  * futuro. Se um perfil não autorizado conseguir renderizar este
  * componente, o gate UI falhou.
  */
-import { describe, it, expect } from "vitest";
-import { createRoutesStub } from "react-router";
+import { describe, it, expect, vi } from "vitest";
 import { renderToString } from "react-dom/server";
 import { TabFidelidadeFinanceira } from "./TabFidelidadeFinanceira";
 
+// `createRoutesStub` não resolve o loader dentro de `renderToString`: o render
+// síncrono acontece antes da promessa do loader, e o resultado vem vazio. Os
+// testes de rota que passam injetam `loaderData` como prop. Aqui o componente lê
+// `useLoaderData` direto, então o hook é mockado.
+vi.mock("react-router", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-router")>();
+  return {
+    ...actual,
+    // `null` representa "sem permissão para ver dízimos" (RN-MEM-03).
+    useLoaderData: () => ({ fidelidadeFinanceira: null }),
+  };
+});
+
 function renderTab(): string {
-  const Stub = createRoutesStub([
-    {
-      path: "/app/membros/:id",
-      Component: () => <TabFidelidadeFinanceira />,
-      loader: () => ({}) as any,
-    },
-  ]);
-  return renderToString(<Stub initialEntries={["/app/membros/m1"]} />);
+  return renderToString(<TabFidelidadeFinanceira />);
 }
 
 describe("<TabFidelidadeFinanceira /> (gate LGPD — RN-MEM-03)", () => {
@@ -38,14 +43,14 @@ describe("<TabFidelidadeFinanceira /> (gate LGPD — RN-MEM-03)", () => {
     expect(html).toContain('role="status"');
   });
 
-  it("placeholder contém 'Módulo Financeiro'", () => {
+  it("informa que o perfil não tem permissão", () => {
     const html = renderTab();
-    expect(html).toContain("Módulo Financeiro");
+    expect(html).toContain("não tem permissão");
   });
 
-  it("placeholder contém 'ainda não disponível' (PT-BR)", () => {
+  it("nomeia os cargos autorizados a ver dízimos (RN-MEM-03)", () => {
     const html = renderTab();
-    expect(html).toContain("ainda não disponível");
+    expect(html).toContain("ADMIN, PASTOR e FINANCEIRO");
   });
 
   it("renderiza ícone de cadeado (RN-MEM-03 — dado sensível)", () => {

@@ -23,6 +23,8 @@ function renderPagination(
           current={rest.current}
           total={rest.total}
           basePath={rest.basePath}
+          totalItems={rest.totalItems}
+          pageSize={rest.pageSize}
           searchParams={searchParams}
         />
       ),
@@ -74,9 +76,13 @@ describe("<Pagination />", () => {
     expect(html).toContain("page=2");
   });
 
-  it("current = 1, total > 1: NÃO renderiza link 'Anterior'", () => {
+  it("current = 1, total > 1: 'Anterior' fica desabilitado", () => {
     const html = renderPagination({ current: 1, total: 3, basePath: "/app/membros" });
-    expect(html).not.toContain("Anterior");
+    // "Anterior" e "Próximo" continuam no DOM com `aria-disabled`
+    // (`Pagination.tsx:59,93`) em vez de serem omitidos. Manter o elemento
+    // evita o layout pular entre páginas e preserva o alvo de toque.
+    expect(html).toContain("Anterior");
+    expect(html).toContain('aria-disabled="true"');
   });
 
   it("current < total: renderiza link 'Próximo'", () => {
@@ -85,14 +91,30 @@ describe("<Pagination />", () => {
     expect(html).toContain("page=3");
   });
 
-  it("current = total, total > 1: NÃO renderiza link 'Próximo'", () => {
+  it("current = total, total > 1: 'Próximo' fica desabilitado", () => {
     const html = renderPagination({ current: 3, total: 3, basePath: "/app/membros" });
-    expect(html).not.toContain("Próximo");
+    expect(html).toContain("Próximo");
     expect(html).toContain("Anterior");
+    expect(html).toContain('aria-disabled="true"');
   });
 
-  it("total <= 1: renderiza null (sem paginação)", () => {
-    const html = renderPagination({ current: 1, total: 1, basePath: "/app/membros" });
+  it("total = 1: esconde a navegação mas mantém a contagem", () => {
+    const html = renderPagination({
+      current: 1,
+      total: 1,
+      basePath: "/app/membros",
+      totalItems: 1,
+    });
+    // Navegar entre páginas não faz sentido com uma página só, mas saber
+    // quantos registros existem faz. Esconder o bloco inteiro removia o
+    // "Exibindo X a Y de N", do qual `membros._index` depende.
+    expect(html).not.toContain("Anterior");
+    expect(html).not.toContain("Próximo");
+    expect(html).toContain("Exibindo 1 a 1 de 1 membros");
+  });
+
+  it("total = 0: não renderiza nada", () => {
+    const html = renderPagination({ current: 1, total: 0, basePath: "/app/membros" });
     expect(html).toBe("");
   });
 
@@ -101,9 +123,11 @@ describe("<Pagination />", () => {
     expect(html).toBe("");
   });
 
-  it("página atual tem destaque visual (font-bold text-accent)", () => {
+  it("página atual tem destaque visual e aria-current", () => {
     const html = renderPagination({ current: 2, total: 3, basePath: "/app/membros" });
-    // O link da página 2 deve ter font-bold text-accent
-    expect(html).toMatch(/font-bold[^"]*text-accent/);
+    // O destaque passou a ser fundo sólido (`Pagination.tsx:81`), não texto
+    // colorido. `aria-current="page"` é o sinal que importa para leitor de tela.
+    expect(html).toContain('aria-current="page"');
+    expect(html).toContain("bg-accent");
   });
 });

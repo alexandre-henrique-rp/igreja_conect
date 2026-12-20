@@ -38,6 +38,7 @@ Burlar uma camada **não** bypassa as outras (defense in depth).
 * Um membro/discípulo pode estar vinculado a apenas **1 (um) discipulador** ativo por vez (relação 1:N).
 * Um discipulador pode possuir no máximo **12 (doze) discípulos** sob sua liderança direta simultânea. O sistema **bloqueia** sumariamente a tentativa de associar o 13º.
 * **Anti-loop:** A → B e B → A simultâneo é bloqueado. Auto-vínculo (membro = discipulador de si mesmo) é bloqueado.
+* **Flag obrigatória:** o membro que recebe discípulos precisa ter `isDiscipulador = true`. A flag é `@default(false)` no schema, então um membro recém-criado não aceita discípulos até ser marcado como discipulador. A tentativa é bloqueada com `BusinessRuleError` em `assignDisciple` (`app/lib/discipleship.server.ts:145`), antes das checagens de anti-loop e de limite.
 * Constante `MAX_DISCIPULOS = 12` em `app/lib/discipleship.server.ts` é a fonte da verdade.
 
 ### RN-MEM-05 — Configuração de Acolhimento a Visitantes

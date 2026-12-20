@@ -33,13 +33,14 @@ describe("<TopbarAutenticada />", () => {
     expect(html).toContain("border-b");
   });
 
-  it("renderiza logo 'Igreja Conect' como link para /app", () => {
+  it("não renderiza mais o logo: ele migrou para a Sidebar", () => {
     const html = renderTopbar({
       user: { id: "u1", nome: "Maria", cargo: "ADMIN" },
       alertasNaoLidos: 0,
     });
-    expect(html).toContain("Igreja Conect");
-    expect(html).toContain('href="/app"');
+    // O redesenho transformou a Topbar em breadcrumb + busca global
+    // (`TopbarAutenticada.tsx:158-200`); a marca passou para a Sidebar.
+    expect(html).not.toContain("Igreja Conect");
   });
 
   it("alertasNaoLidos=0: NÃO renderiza badge numérico", () => {
@@ -56,7 +57,8 @@ describe("<TopbarAutenticada />", () => {
       user: { id: "u1", nome: "Maria", cargo: "ADMIN" },
       alertasNaoLidos: 3,
     });
-    expect(html).toContain("bg-warning");
+    // O badge usa o token de perigo, não o de aviso (`:222,225`).
+    expect(html).toContain("bg-danger");
     expect(html).toContain("3");
   });
 
@@ -81,7 +83,9 @@ describe("<TopbarAutenticada />", () => {
       user: { id: "u1", nome: "Maria de Teste", cargo: "ADMIN" },
       alertasNaoLidos: 0,
     });
-    expect(html).toContain("Maria de Teste");
+    // O avatar mostra só o primeiro nome: `user.nome.split(" ")[0]` (`:250`).
+    expect(html).toContain("Maria");
+    expect(html).not.toContain("Maria de Teste");
   });
 
   it("mostra cargo quando presente", () => {

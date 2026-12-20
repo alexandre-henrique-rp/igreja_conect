@@ -540,25 +540,41 @@ describe("transferencias.server — atomicity mock failure (S07-REWORK)", () => 
     const destino = await makeCaixa({ nome: "Destino Atomic", saldoCentavos: 5000 });
     const user = userWith("ADMIN");
 
-    // Mock do prisma.$transaction para falhar na 2a mutacao
-    // (quando tenta criar o lancamento ENTRADA)
+    // Mock do prisma.$transaction para falhar na criacao do lancamento ENTRADA.
+    //
+    // A versao anterior contava invocacoes de `$transaction` e esperava chegar
+    // a 5. Como `transferirEntreCaixa` chama `$transaction` uma unica vez, o
+    // contador parava em 1, a falha nunca disparava e o teste passava a impressao
+    // de verificar rollback sem verificar nada. Agora a falha e injetada no
+    // proprio client da transacao, na 2a chamada de `lancamento.create`, que e a
+    // ENTRADA (`transferencias.server.ts:96`).
     vi.restoreAllMocks();
     const originalPrisma = await import("~/db/prisma.server");
     const originalTx = originalPrisma.prisma.$transaction.bind(originalPrisma.prisma);
 
-    let mutationCount = 0;
-    vi.spyOn(originalPrisma.prisma, "$transaction").mockImplementation(async (cb) => {
+    let lancamentoCreateCount = 0;
+    vi.spyOn(originalPrisma.prisma, "$transaction").mockImplementation(async (cb: any) => {
       return originalTx(async (tx: any) => {
-        mutationCount++;
-        // Count 1: TransferenciaCaixa.create — OK
-        // Count 2: caixa.findUniqueOrThrow — OK
-        // Count 3: caixa.findUniqueOrThrow — OK
-        // Count 4: lancamento.create SAIDA — OK
-        // Count 5: lancamento.create ENTRADA — FALHA
-        if (mutationCount === 5) {
-          throw new Error("DB write error: rede failure");
-        }
-        return cb(tx);
+        const txComFalha = new Proxy(tx, {
+          get(alvo, prop) {
+            if (prop !== "lancamento") return alvo[prop];
+            // Proxy aninhado para preservar o restante do delegate do Prisma.
+            return new Proxy(alvo.lancamento, {
+              get(delegate: any, metodo) {
+                if (metodo !== "create") return delegate[metodo];
+                return async (args: unknown) => {
+                  lancamentoCreateCount++;
+                  // 1a chamada: SAIDA (segue). 2a chamada: ENTRADA (falha).
+                  if (lancamentoCreateCount === 2) {
+                    throw new Error("DB write error: rede failure");
+                  }
+                  return delegate.create(args);
+                };
+              },
+            });
+          },
+        });
+        return cb(txComFalha);
       });
     });
 

@@ -16,10 +16,23 @@
  * 5. Cada aba é um link para `?tab=...` (RR7 navigation).
  * 6. Renderiza `<div role="tabpanel">` com o conteúdo da aba ativa.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { createRoutesStub } from "react-router";
 import { renderToString } from "react-dom/server";
 import { TabsMembro } from "./TabsMembro";
+
+// A aba de fidelidade renderiza `TabFidelidadeFinanceira`, que lê
+// `useLoaderData` (`TabFidelidadeFinanceira.tsx:34`). O stub não tem loader, e
+// `createRoutesStub` não resolveria a promessa dentro de `renderToString` de
+// qualquer forma, então o hook é mockado. `null` em `fidelidadeFinanceira`
+// representa "sem permissão para ver dízimos" (RN-MEM-03).
+vi.mock("react-router", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-router")>();
+  return {
+    ...actual,
+    useLoaderData: () => ({ fidelidadeFinanceira: null }),
+  };
+});
 
 function renderTabs(
   props: Parameters<typeof TabsMembro>[0]

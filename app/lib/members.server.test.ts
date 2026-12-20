@@ -310,12 +310,19 @@ describe("members.server — createMembro", () => {
 
     const created = await createMembro({ nome: "Visitante Min", tipo: "VISITANTE" }, adminUser());
 
+    // Os destinatários do alerta são os membros do ministério responsável
+    // (`alerts.server.ts:258-262`), nunca o próprio visitante. Procurar o
+    // visitante entre os destinatários devolveria sempre zero.
     const alertas = await prismaTest.alerta.findMany({
-      where: { destinatarios: { some: { membroId: created.id } } },
       include: { destinatarios: true },
     });
     expect(alertas).toHaveLength(1);
     expect(alertas[0].destinatarios).toHaveLength(2);
+    expect(alertas[0].destinatarios.map((d) => d.membroId).sort()).toEqual(
+      [m1.id, m2.id].sort(),
+    );
+    // O vínculo com o visitante existe só na mensagem.
+    expect(alertas[0].mensagem).toContain(created.nome);
   });
 
   it("MEMBRO_ATIVO (não VISITANTE): não cria alerta mesmo com config", async () => {
