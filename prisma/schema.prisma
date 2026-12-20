@@ -334,6 +334,10 @@ model Lancamento {
   updatedAt DateTime @updatedAt
 
   @@index([transferenciaGrupoId])
+  /// Coluna filtrada por todos os relatórios financeiros (DRE, Balancete,
+  /// Fluxo de Caixa e Customizado). Sem índice, cada carregamento varria a
+  /// tabela inteira — imperceptível com centenas de linhas, linear a partir daí.
+  @@index([dataCompetencia])
   @@map("lancamentos")
 }
 
