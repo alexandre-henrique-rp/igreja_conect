@@ -4,10 +4,10 @@
 Corrigir os bugs da auditoria do Igreja Conect (RR7 + Prisma + SQLite), em ordem de severidade e depois os itens de frontend/CSS, com cada fase entregando um incremento funcional e testável, escrevendo o teste que falha antes da correção (TDD).
 
 ## Next Step
-Fase 5, Task 8: propagar os helpers de data para DRE, Balancete e Fluxo de Caixa (loaders, actions de CSV e os `toISOString` em `relatorios.server.ts:96-97, 270, 279, 292-293`), com teste de lançamento de borda em cada relatório.
+Fase 6: criar `assertCanAssignCargo` em `app/lib/rbac.server.ts` e chamá-la em `createMembro` e `updateMembro`, com teste que falha antes provando que SECRETARIO consegue se promover a ADMIN.
 
 ## Current Phase
-Phase 5
+Phase 6
 
 ## Phases
 
@@ -77,16 +77,19 @@ Phase 5
 
 
 ### Phase 5: Movimentação completa e propagação da data
-- [ ] Task 7: garantir que nenhuma categoria é excluída, inclusive TRANSFERENCIA, e que `CATEGORIAS_LANCAMENTO` cobre o enum
-- [ ] Task 7: teste que trava a ausência de filtro de status implícito e de `take`
-- [ ] Task 7: medir tempo de loader e tamanho do HTML com volume realista, sem mudar o comportamento
-- [ ] Task 8: aplicar helpers em DRE, Balancete e Fluxo de Caixa (loaders, actions de CSV, `getDRE`, `getBalanceteMensal`, `getFluxoCaixa`)
-- [ ] Task 8: corrigir `toISOString` em `relatorios.server.ts:96-97, 270, 279, 292-293`; mês padrão do Balancete vem de `todayInSaoPaulo()`
-- [ ] Task 9: substituir `toISOString().slice(0,10)` em `membros.$id.editar.tsx:57,60,63`, `visitantes.$id.tsx:67-82`, `patrimonio.$id.tsx:64-71`, `FormRetorno.tsx:26,73`
-- [ ] Task 9: registrar a convenção em `docs/GUIDELINES.md` e barrar `toISOString().split("T")` em código novo (lint ou teste)
-- [ ] Testes: lançamento de borda entra nos quatro relatórios; teste de convenção falha se o padrão antigo voltar
-- [ ] Demo: os quatro relatórios mostrando o mesmo lançamento de borda, hoje ausente em todos
-- **Status:** pending
+- [x] Task 7: confirmado que nenhuma categoria é excluída; `CATEGORIAS_LANCAMENTO` cobre os 7 valores do enum
+- [x] Task 7: testes travam a ausência de filtro implícito de status e de `take`
+- [x] Task 7: medido — 546 linhas no período completo em menos de 1 ms; sem problema de performance no volume atual
+- [x] Task 7: achado novo — falta índice em `dataCompetencia`, a coluna que os 4 relatórios filtram (decisão pendente)
+- [x] Task 8: `parsePeriodo` e `parsePeriodoMensal` extraídos e aplicados em DRE, Balancete e Fluxo (loaders e actions)
+- [x] Task 8: todos os `toISOString` de `relatorios.server.ts` removidos
+- [x] Task 8: BUG NOVO corrigido — `getBalanceteMensal` perdia o dia 1º do mês e vazava o 1º do mês seguinte
+- [x] Task 9: corrigidos `TabelaDizimos`, `CardLancamento`, `ExtratoCaixa`, `CaixaHeader`, `membros.$id.editar`, `FormRetorno`, `financeiro.lancamentos.novo`
+- [x] Task 9: convenção documentada em `docs/GUIDELINES.md` seção 5a
+- [x] Task 9: guarda em `app/lib/date-convention.test.ts`, com 19 arquivos de dívida registrados por módulo
+- [x] Testes: 10 de borda nos relatórios, verdes em 3 fusos; guarda provado contra falso positivo
+- [x] Demo: `npm test` verde — 113 arquivos, 1214 testes
+- **Status:** complete
 
 
 ### Phase 6: Escalonamento de privilégio crítico (C1)

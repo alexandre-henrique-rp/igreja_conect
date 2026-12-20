@@ -572,3 +572,93 @@ contornando o schema, e provei a correção revertendo `toUtcDayEnd` para
 registro legado e para qualquer valor que escape da normalização.
 
 A rota não tinha nenhum teste antes desta fase. Agora tem 14.
+
+---
+
+# Fase 5 — Propagação da data e movimentação completa
+
+## ALTO (novo) — Balancete perdia o primeiro dia do mês
+
+`getBalanceteMensal` montava o intervalo com:
+
+```
+const dataInicio = new Date(ano, mes - 1, 1);
+const dataFim = new Date(ano, mes, 0, 23, 59, 59);
+```
+
+`new Date(ano, mes - 1, 1)` é **meia-noite local**. Em São Paulo (UTC-3) isso
+vira `03:00Z`, então:
+
+- o lançamento do **dia 1º**, gravado em meia-noite UTC, ficava **fora** do mês;
+- o fim virava `2025-04-01T02:59:59Z`, então o lançamento do **dia 1º do mês
+  seguinte entrava**.
+
+Em fuso positivo o erro se inverte. **Os números do Balancete estavam errados
+todo mês**, e o mesmo valia para a comparação com o mês anterior.
+
+Confirmado em vermelho antes de corrigir: `expected +0 to be 10000` no primeiro
+dia e `expected 10000 to be +0` no vazamento do mês seguinte. Corrigido com
+`toUtcDayStart`/`toUtcDayEnd` sobre helpers `primeiroDiaDoMes`/`ultimoDiaDoMes`.
+Os 10 testes passam em `UTC`, `America/Sao_Paulo` e `Asia/Tokyo`.
+
+## Erro meu — import estático lia o banco de desenvolvimento
+
+Na primeira execução os 10 testes falharam com `expected 2160000 to be 10000`.
+Não era fuso: era dado real. O import estático de `relatorios.server` no topo do
+arquivo de teste prendeu o singleton do Prisma **antes** de `setupTestDb()`
+trocá-lo, então o service consultava `dev.db`.
+
+Os demais testes do projeto usam `vi.resetModules()` e import dinâmico dentro do
+`beforeAll` exatamente por isso. Documentado no cabeçalho do arquivo.
+
+**Risco geral:** qualquer teste novo que importe um `.server.ts` estaticamente lê
+o banco de desenvolvimento em vez do de teste, em silêncio.
+
+## Escopo real da Task 9: 25 arquivos, não 4
+
+O plano listava 4 arquivos. A varredura encontrou cerca de 90 ocorrências de
+`toISOString().split/slice` e de getters locais em 25 arquivos, incluindo
+escalas, eventos, ministérios, células e dashboard — justamente os módulos que a
+Fase 16 ainda vai auditar.
+
+**Corrigido** (impacto direto e verificável):
+
+| Arquivo | Problema | Correção |
+|---|---|---|
+| `TabelaDizimos`, `CardLancamento`, `ExtratoCaixa` | getters locais em `dataCompetencia` | getters UTC |
+| `CaixaHeader` | getters locais em `createdAt` (instante) | `formatInstantDateBR` |
+| `membros.$id.editar` | `toISOString().slice(0,10)` em 3 campos | `toIsoCalendarDate` |
+| `FormRetorno`, `financeiro.lancamentos.novo` | `new Date().toISOString()` | `todayInSaoPaulo()` |
+| `relatorios.server` | 6 `toISOString` | helpers |
+| DRE, Balancete, Fluxo | `new Date(ano, mes, 1)` nos loaders e actions | `parsePeriodo` / `parsePeriodoMensal` |
+
+**Não corrigido, registrado:** 19 arquivos em `DEBITO_CONHECIDO`, dentro de
+`app/lib/date-convention.test.ts`. Mexer às cegas em módulos cujas regras ainda
+não revisei trocaria um bug por outro.
+
+O guarda barra os padrões proibidos em arquivo novo e em arquivo já corrigido.
+Verifiquei que não passa por vácuo: ao adicionar `d.getDate()` em `cn.ts`, ele
+acusa com a alternativa correta na mensagem.
+
+## Task 7 — Custo de não ter limite de linhas
+
+Medido com `sqlite3 -readonly` sobre o banco real:
+
+| Métrica | Valor |
+|---|---:|
+| Lançamentos no banco | 547 |
+| Linhas no período completo (2024–2026) | 546 |
+| Tempo da consulta com join de caixa e ordenação | < 1 ms |
+
+**No volume atual não há problema de performance.** O relatório sem limite,
+pedido explicitamente, é seguro aqui.
+
+**MÉDIO (novo) — falta índice em `dataCompetencia`.** É a coluna que todos os
+quatro relatórios filtram, e os únicos índices de `lancamentos` são a chave
+primária e `transferenciaGrupoId`. Com 547 linhas o SQLite varre a tabela em
+microssegundos, mas o custo é linear. Uma igreja com anos de histórico, na casa
+das dezenas de milhares de lançamentos, faz varredura completa a cada
+carregamento de relatório, e ainda renderiza todas as linhas em HTML sem limite.
+
+Recomendação: `@@index([dataCompetencia])` no model `Lancamento`. É mudança de
+schema, então precisa de decisão.
