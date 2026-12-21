@@ -124,6 +124,12 @@ export async function assignDisciple(
 ): Promise<MembroSafe> {
   assertCanWriteMembers(user);
 
+  // Escopo por discipulador (camada 3). Sem isto, um LIDER_MINISTERIO trocava o
+  // discipulador de **qualquer** membro só mudando o `:id` na URL: as checagens
+  // de escopo vivem em `getMembroById`, e esta função não passava por lá.
+  // Lança NotFoundError fora do escopo, sem revelar que o membro existe.
+  await getMembroById(discipuloId, user);
+
   // Regra 1: auto-vínculo — discipulador === discípulo
   if (discipuladorId === discipuloId) {
     throw new BusinessRuleError(
@@ -202,13 +208,11 @@ export async function unassignDisciple(
 ): Promise<MembroSafe> {
   assertCanWriteMembers(user);
 
-  const existing = await prisma.membro.findUnique({
-    where: { id: discipuloId },
-    select: { id: true },
-  });
-  if (!existing) {
-    throw new NotFoundError("Membro não encontrado.");
-  }
+  // Mesmo escopo do `assignDisciple`: desvincular também é escrita, e sem esta
+  // checagem um LIDER_MINISTERIO desfazia o vínculo de membros de outra árvore.
+  // `getMembroById` já lança NotFoundError quando o membro não existe ou está
+  // fora do escopo, então a busca manual abaixo deixou de ser necessária.
+  await getMembroById(discipuloId, user);
 
   return prisma.membro.update({
     where: { id: discipuloId },
