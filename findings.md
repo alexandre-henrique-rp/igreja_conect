@@ -710,3 +710,55 @@ Removi temporariamente a chamada em `updateMembro`: 5 testes falharam, entre ele
 Restaurando, voltaram a passar. Os testes não passam por vácuo.
 
 30 testes no total: 18 unitários do helper, 9 de integração nos services e 3 de UI.
+
+---
+
+# Fase 7 — IDOR e vazamento de PII (corrigidos)
+
+## A1 — IDOR no vínculo de discipulado
+
+`assignDisciple` e `unassignDisciple` chamavam só `assertCanWriteMembers`.
+Nenhuma passava por `getMembroById`, que é onde o escopo por discipulador vive.
+Um `LIDER_MINISTERIO` trocava ou desfazia o vínculo de **qualquer** membro
+mudando o `:id` na URL.
+
+Provado em vermelho: `promise resolved instead of rejecting`, com o vínculo
+original intacto no banco confirmando que a operação tinha passado.
+
+`getMembroById` lança `NotFoundError` fora do escopo, sem revelar que o membro
+existe. Em `unassignDisciple` ele também substituiu a busca manual de
+existência, que fazia metade do trabalho.
+
+## A2 — `/api/search` devolvia o cadastro inteiro
+
+A rota consultava `prisma.membro.findMany` direto. Qualquer sessão válida,
+**inclusive de um membro sem cargo nenhum**, recebia nome e tipo de 10 membros
+por consulta; variando o termo, dava para enumerar o cadastro.
+
+**A causa estrutural é duplicação.** O escopo estava escrito em `listMembros` e
+em `getMembroById`, mas não na busca. Extraí `escopoDeMembros` como fonte única,
+consumida pelos dois caminhos, e a rota passou a chamar o service em vez do
+Prisma.
+
+O tipo `celulas` também não exigia cargo. Listar a estrutura da igreja é
+informação interna, então recebeu a mesma checagem.
+
+## Achado extra — busca perdia nome acentuado em maiúsculas
+
+`listMembros` fazia `contains: q.toLowerCase()`. O `LIKE` do better-sqlite3 dobra
+o caso **apenas para ASCII**, então "Érica" virava "érica" e não casava com
+"ÉRICA" gravado.
+
+| Busca | Nome gravado | Antes |
+|---|---|---:|
+| `Érica` | `ÉRICA SOUZA` | 0 |
+| `José` | `José Carlos` | 1 |
+
+**Lição de método:** primeiro testei no CLI `sqlite3` do Android SDK, que
+devolveu `1|1` e sugeria que não havia bug. Essa build dobra acentuados; a usada
+pela aplicação não. Para comportamento de comparação de texto, só vale medir
+pelo runtime real, via Prisma. As medições anteriores com o CLI foram de
+contagem e plano de consulta, que não dependem disso.
+
+O comentário de `normalizeQ` afirmava que "lowercase resolve case" e foi
+corrigido junto.

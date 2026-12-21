@@ -4,10 +4,10 @@
 Corrigir os bugs da auditoria do Igreja Conect (RR7 + Prisma + SQLite), em ordem de severidade e depois os itens de frontend/CSS, com cada fase entregando um incremento funcional e testável, escrevendo o teste que falha antes da correção (TDD).
 
 ## Next Step
-Fase 7: `assignDisciple` e `unassignDisciple` (`discipleship.server.ts:120,199`) devem chamar `getMembroById(discipuloId, user)` antes de gravar, e `api/search.ts:33` deve aplicar o escopo de `listMembros` e exigir cargo não nulo.
+Fase 8: criar `assertCanAprovarRequisicao` (ADMIN, FINANCEIRO) e impedir autoaprovação em `estoque.requisicoes.$id.tsx`, que hoje usa `assertCanManageEstoque` e deixa SECRETARIO aprovar a própria compra.
 
 ## Current Phase
-Phase 7
+Phase 8
 
 ## Phases
 
@@ -106,11 +106,15 @@ Phase 7
 - **Status:** complete
 
 ### Phase 7: IDOR e escopo de alta severidade (A1, A2)
-- [ ] A1: `assignDisciple` e `unassignDisciple` (`app/lib/discipleship.server.ts` ~120, ~199) chamam `getMembroById(discipuloId, user)` antes de agir
-- [ ] A2: `app/routes/api/search.ts` ~33 aplica o escopo de `listMembros` e exige cargo não nulo
-- [ ] Testes: DISCIPULADOR não reatribui não-discípulos; busca retorna só membros no escopo
-- [ ] Demo: membro fora do escopo retorna 404
-- **Status:** pending
+- [x] A1: `assignDisciple` e `unassignDisciple` chamam `getMembroById(discipuloId, user)` antes de gravar
+- [x] A1: busca manual de existência removida do `unassignDisciple`, coberta por `getMembroById`
+- [x] A2: `escopoDeMembros` extraído como fonte única, consumido por `listMembros` e pela busca
+- [x] A2: `buscarMembrosParaAutocomplete` criada; a rota chama o service em vez do Prisma
+- [x] A2: tipo `celulas` também passou a exigir cargo
+- [x] Extra: removido `q.toLowerCase()` de `listMembros`, que sumia com nome acentuado em maiúsculas
+- [x] Testes: 6 de escopo no discipulado + 10 na busca; IDOR provado em vermelho antes
+- [x] Demo: `npm test` verde — 116 arquivos, 1260 testes
+- **Status:** complete
 
 
 ### Phase 8: Aprovação de requisições por cargo (A3)
