@@ -262,3 +262,164 @@ describe("comprarRequisicao — mesmo conjunto de cargos", () => {
     expect(depois?.status).toBe("COMPRADA");
   });
 });
+
+describe("comprarRequisicao — saldo e concorrência", () => {
+  async function requisicaoAprovadaPara(solicitadoPorId: string) {
+    const req = await makeRequisicao(solicitadoPorId);
+    const aprovador = await makeMembro("Aprovador");
+    await aprovarRequisicao({ id: req.id }, como("ADMIN", aprovador.id));
+    return req;
+  }
+
+  it("recusa compra acima do saldo do caixa", async () => {
+    const solicitante = await makeMembro("Solicitante");
+    const req = await requisicaoAprovadaPara(solicitante.id);
+    const caixa = await prismaTest.caixa.create({
+      data: { nome: "Caixa Pequeno", saldoCentavos: 1_000 },
+    });
+    const financeiro = await makeMembro("Financeiro");
+
+    await statusDe(() =>
+      comprarRequisicao(
+        { id: req.id, valorCentavos: 5_000, caixaId: caixa.id },
+        como("FINANCEIRO", financeiro.id),
+      ),
+    );
+
+    // Nada pode ter sido debitado nem a requisição mudado de estado.
+    const depois = await prismaTest.caixa.findUnique({ where: { id: caixa.id } });
+    expect(depois?.saldoCentavos).toBe(1_000);
+    const reqDepois = await prismaTest.requisicaoCompra.findUnique({ where: { id: req.id } });
+    expect(reqDepois?.status).toBe("APROVADA");
+  });
+
+  it("debita o caixa com decrement, não com valor absoluto", async () => {
+    // Gravar `saldoCentavos: novoSaldo` calculado a partir de uma leitura
+    // perdia qualquer escrita concorrente. Este teste confere o resultado do
+    // débito; a garantia contra perda vem do `decrement`.
+    const solicitante = await makeMembro("Solicitante");
+    const req = await requisicaoAprovadaPara(solicitante.id);
+    const caixa = await prismaTest.caixa.create({
+      data: { nome: "Caixa", saldoCentavos: 100_000 },
+    });
+    const financeiro = await makeMembro("Financeiro");
+
+    await comprarRequisicao(
+      { id: req.id, valorCentavos: 30_000, caixaId: caixa.id },
+      como("FINANCEIRO", financeiro.id),
+    );
+
+    const depois = await prismaTest.caixa.findUnique({ where: { id: caixa.id } });
+    expect(depois?.saldoCentavos).toBe(70_000);
+  });
+
+  it("recusa caixa arquivado", async () => {
+    // Ganho de reusar o helper canônico: a checagem de caixa arquivado passou a
+    // valer aqui, e antes não existia nesta função.
+    const solicitante = await makeMembro("Solicitante");
+    const req = await requisicaoAprovadaPara(solicitante.id);
+    const caixa = await prismaTest.caixa.create({
+      data: { nome: "Arquivado", saldoCentavos: 100_000, ativo: false },
+    });
+    const financeiro = await makeMembro("Financeiro");
+
+    expect(
+      await statusDe(() =>
+        comprarRequisicao(
+          { id: req.id, valorCentavos: 5_000, caixaId: caixa.id },
+          como("FINANCEIRO", financeiro.id),
+        ),
+      ),
+    ).toBe(409);
+  });
+});
+
+describe("comprarRequisicao — atomicidade do estado", () => {
+  async function requisicaoAprovadaPara(solicitadoPorId: string, itemEstoqueId?: string) {
+    const req = await prismaTest.requisicaoCompra.create({
+      data: {
+        nomeItem: "Cadeiras",
+        quantidade: 10,
+        status: "SOLICITADA",
+        solicitadoPorId,
+        itemEstoqueId: itemEstoqueId ?? null,
+      },
+    });
+    const aprovador = await makeMembro("Aprovador");
+    await aprovarRequisicao({ id: req.id }, como("ADMIN", aprovador.id));
+    return req;
+  }
+
+  it("requisição de item novo também gera lançamento e debita o caixa", async () => {
+    // `itemEstoqueId` é nulo quando o item ainda não existe no cadastro — o caso
+    // comum de "precisamos comprar algo que não temos". O bloco financeiro
+    // estava aninhado em `if (req.itemEstoqueId)`, então nesses casos o dinheiro
+    // saía sem lançamento e sem débito no caixa.
+    const solicitante = await makeMembro("Solicitante");
+    const req = await requisicaoAprovadaPara(solicitante.id);
+    const caixa = await prismaTest.caixa.create({
+      data: { nome: "Caixa", saldoCentavos: 100_000 },
+    });
+    const financeiro = await makeMembro("Financeiro");
+
+    await comprarRequisicao(
+      { id: req.id, valorCentavos: 25_000, caixaId: caixa.id },
+      como("FINANCEIRO", financeiro.id),
+    );
+
+    const lancamentos = await prismaTest.lancamento.findMany({
+      where: { categoria: "COMPRA_ESTOQUE" },
+    });
+    expect(lancamentos).toHaveLength(1);
+    expect(lancamentos[0].valorCentavos).toBe(25_000);
+
+    const depois = await prismaTest.caixa.findUnique({ where: { id: caixa.id } });
+    expect(depois?.saldoCentavos).toBe(75_000);
+  });
+
+  it("saldo insuficiente não deixa a requisição marcada como COMPRADA", async () => {
+    // A transição de status rodava fora da transação dos efeitos, então a
+    // requisição ficava COMPRADA sem dinheiro ter saído nem estoque entrado.
+    const solicitante = await makeMembro("Solicitante");
+    const req = await requisicaoAprovadaPara(solicitante.id);
+    const caixa = await prismaTest.caixa.create({
+      data: { nome: "Caixa Pequeno", saldoCentavos: 1_000 },
+    });
+    const financeiro = await makeMembro("Financeiro");
+
+    await statusDe(() =>
+      comprarRequisicao(
+        { id: req.id, valorCentavos: 5_000, caixaId: caixa.id },
+        como("FINANCEIRO", financeiro.id),
+      ),
+    );
+
+    const reqDepois = await prismaTest.requisicaoCompra.findUnique({ where: { id: req.id } });
+    expect(reqDepois?.status).toBe("APROVADA");
+    expect(reqDepois?.compradoPorId).toBeNull();
+    expect(await prismaTest.lancamento.count()).toBe(0);
+    const caixaDepois = await prismaTest.caixa.findUnique({ where: { id: caixa.id } });
+    expect(caixaDepois?.saldoCentavos).toBe(1_000);
+  });
+
+  it("comprar duas vezes em paralelo debita o caixa uma vez só", async () => {
+    const solicitante = await makeMembro("Solicitante");
+    const req = await requisicaoAprovadaPara(solicitante.id);
+    const caixa = await prismaTest.caixa.create({
+      data: { nome: "Caixa", saldoCentavos: 100_000 },
+    });
+    const financeiro = await makeMembro("Financeiro");
+    const user = como("FINANCEIRO", financeiro.id);
+
+    await Promise.allSettled([
+      comprarRequisicao({ id: req.id, valorCentavos: 10_000, caixaId: caixa.id }, user),
+      comprarRequisicao({ id: req.id, valorCentavos: 10_000, caixaId: caixa.id }, user),
+    ]);
+
+    // O `status: "APROVADA"` no WHERE da transição garante que só a primeira
+    // execução produz efeitos.
+    expect(await prismaTest.lancamento.count()).toBe(1);
+    const depois = await prismaTest.caixa.findUnique({ where: { id: caixa.id } });
+    expect(depois?.saldoCentavos).toBe(90_000);
+  });
+});

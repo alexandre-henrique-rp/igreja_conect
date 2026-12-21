@@ -6,6 +6,7 @@ import {
   assertCanAprovarRequisicao,
   assertNaoAutoaprovacao,
 } from "./rbac.server";
+import { assertSaldoSuficiente } from "./finance.server";
 import { logAction } from "./audit.server";
 import {
   RequisicaoCompraCreateSchema,
@@ -267,94 +268,113 @@ export async function comprarRequisicao(
 
   const parsed = ComprarRequisicaoSchema.parse(input);
 
-  // Transição condicional atômica: WHERE inclui status esperado.
-  const { count } = await prisma.requisicaoCompra.updateMany({
-    where: { id: parsed.id, status: "APROVADA" },
-    data: {
-      status: "COMPRADA",
-      compradoPorId: user.id,
-      valorCentavos: parsed.valorCentavos,
-      observacao: parsed.observacao || null,
-    },
-  });
-
-  if (count === 0) {
-    const req = await prisma.requisicaoCompra.findUnique({
-      where: { id: parsed.id },
-      select: { id: true, status: true },
+  // A transição de status e os seus efeitos ficam na **mesma** transação.
+  //
+  // Antes o `updateMany` para COMPRADA rodava sozinho, e só depois abria-se uma
+  // transação para estoque e financeiro. Quando o saldo era insuficiente, a
+  // requisição já estava marcada como COMPRADA sem que dinheiro tivesse saído
+  // nem estoque entrado — estado inconsistente e irreversível pela UI.
+  //
+  // Dentro da transação, estoque e financeiro têm condições **separadas**. Antes
+  // o bloco financeiro estava aninhado em `if (req.itemEstoqueId)`, e como esse
+  // campo é nulo justamente quando a requisição é para item ainda não cadastrado
+  // — o caso comum de "precisamos comprar algo que não temos" — a compra não
+  // gerava lançamento nem debitava o caixa: o dinheiro saía e o sistema não
+  // registrava.
+  const resultado = await prisma.$transaction(async (tx) => {
+    // Transição condicional: o WHERE inclui o status esperado, então duas
+    // execuções simultâneas não compram duas vezes.
+    const { count } = await tx.requisicaoCompra.updateMany({
+      where: { id: parsed.id, status: "APROVADA" },
+      data: {
+        status: "COMPRADA",
+        compradoPorId: user.id,
+        valorCentavos: parsed.valorCentavos,
+        observacao: parsed.observacao || null,
+      },
     });
+
+    if (count === 0) {
+      const atual = await tx.requisicaoCompra.findUnique({
+        where: { id: parsed.id },
+        select: { id: true, status: true },
+      });
+      if (!atual) {
+        throw new Response("Requisição não encontrada.", { status: 404 });
+      }
+      if (atual.status === "COMPRADA") return { idempotente: true } as const;
+      throw new Response(
+        `Apenas requisições APROVADAS podem ser compradas (atual: ${atual.status}).`,
+        { status: 409 },
+      );
+    }
+
+    const req = await tx.requisicaoCompra.findUnique({
+      where: { id: parsed.id },
+      select: { itemEstoqueId: true, quantidade: true, nomeItem: true },
+    });
+
     if (!req) {
       throw new Response("Requisição não encontrada.", { status: 404 });
     }
-    if (req.status === "COMPRADA") return { success: true }; // idempotente
-    throw new Response(
-      `Apenas requisições APROVADAS podem ser compradas (atual: ${req.status}).`,
-      { status: 409 },
-    );
-  }
 
-  // Busca dados da requisição para atualizar estoque e criar lançamento financeiro
-  const req = await prisma.requisicaoCompra.findUnique({
-    where: { id: parsed.id },
-    select: { itemEstoqueId: true, quantidade: true, nomeItem: true },
-  });
-
-  if (req?.itemEstoqueId) {
-    await prisma.$transaction(async (tx) => {
+    if (req.itemEstoqueId) {
       await tx.itemEstoque.update({
-        where: { id: req.itemEstoqueId! },
+        where: { id: req.itemEstoqueId },
         data: { quantidade: { increment: req.quantidade } },
       });
 
       await tx.movimentacaoEstoque.create({
         data: {
-          itemEstoqueId: req.itemEstoqueId!,
+          itemEstoqueId: req.itemEstoqueId,
           quantidade: req.quantidade,
           justificativa: "Reposição via requisição de compra",
           autorizadoPorId: user.id,
           nomeRetirante: user.nome,
         },
       });
+    }
 
-      // Lançamento financeiro vinculado ao caixa (se caixaId informado)
-      if (parsed.caixaId && parsed.valorCentavos > 0) {
-        const caixa = await tx.caixa.findUnique({
-          where: { id: parsed.caixaId },
-          select: { id: true, saldoCentavos: true },
-        });
-        if (!caixa) {
-          throw new Response("Caixa não encontrado.", { status: 404 });
-        }
-        const novoSaldo = caixa.saldoCentavos - parsed.valorCentavos;
-        if (novoSaldo < 0) {
-          throw new Response(
-            "Saldo insuficiente no caixa para esta compra.",
-            { status: 400 },
-          );
-        }
+    // Lançamento financeiro vinculado ao caixa (se caixaId informado)
+    if (parsed.caixaId && parsed.valorCentavos > 0) {
+      // Reusa o helper canônico em vez de reimplementar a checagem de saldo,
+      // passando `tx` para ler dentro desta transação.
+      await assertSaldoSuficiente(
+        parsed.caixaId,
+        parsed.valorCentavos,
+        "Compra de requisição",
+        { client: tx },
+      );
 
-        await tx.lancamento.create({
-          data: {
-            tipo: "SAIDA",
-            categoria: "COMPRA_ESTOQUE",
-            descricao: `Compra de estoque: ${req.nomeItem} (qtd: ${req.quantidade})`,
-            valorCentavos: parsed.valorCentavos,
-            // Data de calendário do dia em São Paulo, não o instante. Com
-            // `new Date()` uma compra feita às 22h recebia a data do dia
-            // seguinte no calendário UTC.
-            dataCompetencia: todayAsCalendarDate(),
-            status: "PAGO",
-            caixaId: parsed.caixaId,
-          },
-        });
+      await tx.lancamento.create({
+        data: {
+          tipo: "SAIDA",
+          categoria: "COMPRA_ESTOQUE",
+          descricao: `Compra de estoque: ${req.nomeItem} (qtd: ${req.quantidade})`,
+          valorCentavos: parsed.valorCentavos,
+          // Data de calendário do dia em São Paulo, não o instante. Com
+          // `new Date()` uma compra feita às 22h recebia a data do dia
+          // seguinte no calendário UTC.
+          dataCompetencia: todayAsCalendarDate(),
+          status: "PAGO",
+          caixaId: parsed.caixaId,
+        },
+      });
 
-        await tx.caixa.update({
-          where: { id: parsed.caixaId },
-          data: { saldoCentavos: novoSaldo },
-        });
-      }
-    });
-  }
+      await tx.caixa.update({
+        where: { id: parsed.caixaId },
+        // `decrement` em vez de gravar o valor absoluto calculado a partir de
+        // uma leitura: com `saldoCentavos: novoSaldo`, qualquer escrita que
+        // acontecesse entre a leitura e a gravação era perdida (lost update).
+        data: { saldoCentavos: { decrement: parsed.valorCentavos } },
+      });
+    }
+
+    return { idempotente: false } as const;
+  });
+
+  // Chamada repetida numa requisição já comprada não gera novo log de auditoria.
+  if (resultado.idempotente) return { success: true };
 
   logAction({
     actorId: user.id,
