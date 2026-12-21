@@ -4,10 +4,10 @@
 Corrigir os bugs da auditoria do Igreja Conect (RR7 + Prisma + SQLite), em ordem de severidade e depois os itens de frontend/CSS, com cada fase entregando um incremento funcional e testável, escrevendo o teste que falha antes da correção (TDD).
 
 ## Next Step
-Fase 9: integridade financeira — remover `permitirSaldoNegativo: true` de `lancamentos.server.ts:91-97` (RN-FIN-04), revalidar saldo dentro da transação, e impedir DIZIMO em lançamento de SAIDA. ATENÇÃO: o saldo negativo foi introduzido de propósito no commit `e92d6e49`; confirmar a intenção com o usuário antes de reverter.
+Fase 10: estoque e LGPD. Dois itens precisam de decisão do usuário antes de codificar: o IP gravado em claro no log (`audit.server.ts:20,80`, contra a própria GUIDELINES, e com hash sem chave quando usado) e o hard-delete de item de estoque (`itemEstoque.server.ts:504-524`), que apaga movimentações e manutenções para contornar o `onDelete: Restrict`.
 
 ## Current Phase
-Phase 9
+Phase 10
 
 ## Phases
 
@@ -131,13 +131,16 @@ Phase 9
 
 
 ### Phase 9: Integridade financeira (A4, A5, B3)
-- [ ] Remover `permitirSaldoNegativo` para SAIDA em `app/lib/lancamentos.server.ts` ~91-97 e revalidar saldo dentro da transação
-- [ ] Regras de categoria por tipo em `app/lib/schemas/lancamentos.ts` ~74-93: DIZIMO só para ENTRADA
-- [ ] Filtrar tipo ENTRADA nas somas de dízimo (B3)
-- [ ] Adicionar `.max()` nos schemas de valor
-- [ ] Testes: saque com saldo insuficiente rejeitado; SAIDA com DIZIMO rejeitada
-- [ ] Demo: saldo nunca fica negativo
-- **Status:** pending
+- [x] DECISÃO do usuário: saldo negativo em SAÍDA é intencional (commit `e92d6e49`) e foi MANTIDO
+- [x] RN-FIN-04 reescrita para descrever a trava real, que varia por operação, com o histórico registrado
+- [x] Removida de 2 documentos a referência a `travarSaida()`, citado como "Motor de Validação de Saldo" e inexistente no código
+- [x] `TIPOS_POR_CATEGORIA` valida categoria contra tipo; DIZIMO só em ENTRADA, TRANSFERENCIA nos dois
+- [x] `getDizimosByMembro` filtra `tipo: ENTRADA`, para não depender só da trava nova
+- [x] Verificado: 228 lançamentos DIZIMO no banco, todos ENTRADA — nenhuma migração de dados necessária
+- [x] `VALOR_CENTAVOS_MAX` aplicado em lancamentos, transferencias e requisicaoCompra (`Int` de 32 bits)
+- [x] Testes: 8 de categoria/tipo + 4 de teto; os 4 bugs provados em vermelho antes
+- [x] Demo: `npm test` verde — 117 arquivos, 1283 testes
+- **Status:** complete
 
 
 ### Phase 10: Estoque e LGPD (A6, A8, A9)
@@ -233,6 +236,7 @@ Phase 9
 | Cada fase é um incremento testável com TDD (teste falhando antes da correção) | Pedido explícito do usuário |
 | Fase 12 fica bloqueada até decisão do usuário sobre regras de negócio | Matriz x código é decisão de produto, não correção técnica |
 | Só os arquivos de planejamento são escritos nesta etapa; nenhum código-fonte é alterado | Pedido explícito do usuário |
+| Saldo negativo em lançamento de SAÍDA é mantido | Decisão do usuário; a RN-FIN-04 é que estava desatualizada e foi reescrita |
 | Aprovam requisição: ADMIN, PASTOR e FINANCEIRO | Decisão do usuário; o "✅" sem anotação do PASTOR na matriz foi lido como acesso total |
 | Segregação só na aprovação, não nas três etapas | Exigir três pessoas distintas, como a RN-EST-06 dizia ao pé da letra, travaria o fluxo em igreja com poucos cargos |
 | `calendarDate()` trata meia-noite UTC exata como já normalizada | Sem isso o schema não é idempotente e revalidar dado do banco desloca a data um dia; o custo é uma janela de 1 ms |

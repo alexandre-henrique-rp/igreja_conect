@@ -816,3 +816,61 @@ oferecendo o botão ao SECRETARIO e escondendo do FINANCEIRO. Agora deriva de
 É o terceiro caso nesta auditoria em que a mesma regra escrita em dois lugares
 divergiu — depois do escopo de membros (Fase 7) e dos filtros de relatório
 (Fase 4).
+
+---
+
+# Fase 9 — Integridade financeira
+
+## A regra estava errada, não o código
+
+O plano previa remover `permitirSaldoNegativo: true` por causa da RN-FIN-04.
+Mas o HEAD de onde partimos é `e92d6e49 fix(financeiro): permite saldo negativo
+no caixa`, ou seja, o comportamento foi introduzido **de propósito**.
+
+Levei ao usuário em vez de reverter: decidido que o comportamento atual é o
+correto. O trabalho virou documental.
+
+**A trava não é uniforme, e a diferença faz sentido:**
+
+| Operação | Saldo negativo | Por quê |
+|---|---|---|
+| Lançamento de SAÍDA | permitido | Despesa que já ocorreu precisa ser registrada mesmo sem cobertura. Impedir o registro não impede o gasto, só esconde o rombo. |
+| Transferência entre caixas | bloqueado | Decisão tomada agora, com saldo conhecido. Permitir seria fabricar dinheiro. |
+| Compra de requisição | bloqueado | Mesma lógica (`requisicaoCompra.server.ts:329`). |
+
+## `travarSaida()` nunca existiu
+
+Citado em `REGRAS_DE_NEGOCIO.md` como implementação da RN-FIN-04 e em
+`DESCRIÇÃO_DOS_MODULOS.md` como "Motor de Validação de Saldo". Não há nenhuma
+ocorrência no código. Quem faz o trabalho é `assertSaldoSuficiente`. Removido dos
+dois documentos.
+
+## A5 — Dízimo em saída contava como contribuição
+
+O schema aceitava qualquer combinação de categoria e tipo, e
+`getDizimosByMembro` (`finance.server.ts:80-83`) filtra `categoria: "DIZIMO"`
+mas **não** o tipo. Uma saída classificada como dízimo entrava no histórico de
+fidelidade do membro como se fosse contribuição dele.
+
+Corrigido em duas camadas: `TIPOS_POR_CATEGORIA` no schema impede criar, e o
+filtro `tipo: "ENTRADA"` na consulta protege contra registros gravados antes da
+trava.
+
+Verificado no banco: 228 lançamentos DIZIMO, **todos ENTRADA**. Nenhuma
+violação existente, nenhuma migração de dados necessária.
+
+## B3 — Teto de valor ausente
+
+`Int` do Prisma é de 32 bits com sinal. Acima de 2.147.483.647 centavos
+(R$ 21.474.836,47) o banco estourava com erro não tratado em vez de devolver
+mensagem de validação.
+
+`VALOR_CENTAVOS_MAX` aplicado em `lancamentos`, `transferencias` e
+`requisicaoCompra`. `estoque.ts:36` já tinha teto próprio de `2_000_000_000`,
+abaixo do limite, e foi deixado como está — é inconsistente, mas não é bug.
+
+## Erro meu de processo
+
+Editei `finance.server.ts` enquanto a suíte completa já estava em execução, o
+que torna aquele resultado inválido como verificação. Rodei de novo no estado
+estável antes de commitar.
