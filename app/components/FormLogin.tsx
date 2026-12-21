@@ -42,7 +42,6 @@ import { useState } from "react";
 import { Form, Link, useNavigation, useSearchParams } from "react-router";
 import { Button, Checkbox, Input } from "~/components/ds";
 import { ErrorAlert } from "./ErrorAlert";
-import { useClientIP } from "~/lib/hooks/useClientIP";
 
 /**
  * Props aceitas pelo `<FormLogin />`. Tipadas com `Record<string, string>`
@@ -146,7 +145,6 @@ export function FormLogin({
   const navigation = useNavigation();
   void useSearchParams;
   const isSubmitting = navigation.state === "submitting";
-  const clientIP = useClientIP();
 
   // SVGs dos ícones
   const mailIcon = (
@@ -265,7 +263,6 @@ export function FormLogin({
             className="js-form"
             noValidate
           >
-            <input type="hidden" name="clientIP" value={clientIP} />
             <Input
               id="email"
               label={emailLabel}

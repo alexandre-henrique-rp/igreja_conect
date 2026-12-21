@@ -1046,3 +1046,86 @@ Mensagens do Prisma (`Unique constraint failed on the fields: (\`email\`)`)
 chegavam ao usuário final. `app/lib/error-messages.ts` mapeia os códigos para
 texto de domínio e cai em `MENSAGEM_GENERICA` no que não reconhece — o mapa é
 allowlist, não blocklist, para não vazar o próximo erro desconhecido.
+
+---
+
+# Fase 13 — Endurecimento de autenticação
+
+## CRÍTICO: takeover de conta por POST único em `/recuperar-senha`
+
+A rota tem dois passos. O passo 1 (`step=verificar`) confere e-mail + nome. O
+passo 2 (`step=redefinir`) grava a senha nova — e **não verifica nada do passo
+1**: não há token, não há sessão, não há marca no banco. O único elo entre os
+dois passos é um campo `email` escondido no formulário, enviado pelo cliente.
+
+Quem souber o e-mail de alguém assume a conta com uma requisição:
+
+    POST /recuperar-senha
+    step=redefinir&email=admin@igreja.local&senha=Nova1!xx&confirmarSenha=Nova1!xx
+
+Provado em `app/routes/public/recuperar-senha.test.tsx`: depois do POST, a senha
+original não autentica mais e a do atacante autentica. A rota está registrada em
+`app/routes.ts` e é pública. Não havia nenhum teste cobrindo este arquivo.
+
+O passo 1 também não verifica identidade de verdade:
+
+    !nomeNormalizado.includes(inputNormalizado) && !inputNormalizado.includes(nomeNormalizado)
+
+Aceita qualquer pedaço do nome (`"Maria"` passa para "Maria da Silva Pereira") e,
+pelo segundo termo do OU, qualquer string que contenha o nome. Mas isso é
+secundário: o passo 2 nem consulta o resultado do passo 1.
+
+Não há infraestrutura de e-mail no projeto (sem nodemailer, SMTP, Resend ou
+SendGrid), então o fluxo padrão de token por e-mail exige decisão antes de
+codificar. **Correção pendente de decisão do usuário.**
+
+## O único rate limit do projeto estava em código morto
+
+`checkRateLimit` existia, estava testado e tinha até tela de admin
+(`membros.$id.tsx` lista IPs bloqueados). O único chamador era
+`app/api/auth/login.ts` — **não registrado em `app/routes.ts`**, portanto nunca
+executado. A tela de admin lia baldes que ninguém preenchia e estava
+permanentemente vazia; a rota real de login não tinha limite nenhum.
+
+Segundo caso do mesmo padrão da Fase 12: arquivo completo, testado, inalcançável.
+`app/api/auth/logout.ts` está na mesma situação.
+
+## A chave do rate limit não podia ser o `clientIP`
+
+`login.tsx` resolvia o IP como `x-forwarded-for ?? x-real-ip ?? formData("clientIP")`.
+O `clientIP` vinha de um `<input type="hidden">` preenchido pelo hook
+`useClientIP`, que buscava o endereço em `api.ipify.org`. Dois problemas:
+
+1. **Burla trivial do limite:** o valor é escolhido por quem envia. Trocar o
+   campo a cada tentativa daria um balde novo por tentativa.
+2. **Vazamento para terceiro:** o IP de todo visitante da tela de login era
+   entregue ao ipify sem base legal (LGPD art. 7º), e a auditoria gravava um
+   endereço forjável como se fosse evidência.
+
+Campo, hook e leitura server-side removidos. O IP agora sai só de headers de
+proxy.
+
+## O balde "unknown" trancaria a aplicação inteira
+
+Sem proxy na frente (desenvolvimento), `ip` é `"unknown"` para todo mundo. Com
+chave única, três senhas erradas de qualquer pessoa bloqueariam o login de todos
+por uma hora. A chave passou a ser `ip:<ip>` quando há header e
+`email:<email>` quando não há.
+
+## `AuditLog` com `Cascade` apagava a própria evidência
+
+`onDelete: Cascade` na FK de `audit_log` significava que apagar um membro apagava
+junto todo o histórico de ações sobre ele — inclusive a prova de atendimento a um
+pedido de eliminação (LGPD art. 18, VI). Trocado por `SetNull`: o vínculo com o
+titular é cortado, o evento permanece.
+
+## GET em `/logout` encerrava a sessão
+
+O loader chamava o action. `<img src="https://.../logout">` em qualquer site
+deslogava quem estivesse autenticado, e um prefetch de link ou um crawler fazia
+o mesmo sem intenção. O loader agora só redireciona; quem encerra sessão é o POST.
+
+## HMAC do IP já estava feito
+
+Item do plano já resolvido na Fase 10 (`audit.server.ts` usa `createHmac` com
+`SESSION_SECRET` e rótulo de separação de domínio). Nada a fazer.

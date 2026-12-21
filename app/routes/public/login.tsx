@@ -3,12 +3,16 @@
  *
  * Server-side:
  * - `loader` redireciona para `/app` se já autenticado.
- * - `action` valida (Zod) → verifyCredentials (bcrypt + mensagem unificada
- *   anti-enumeração) → createSession + set-cookie httpOnly + redirect
- *   (para `?next` ou `/app`). Não há bloqueio por tentativas/IP: as falhas
- *   apenas são registradas na auditoria.
+ * - `action` aplica rate limit → valida (Zod) → verifyCredentials (bcrypt +
+ *   mensagem unificada anti-enumeração) → createSession + set-cookie httpOnly
+ *   + redirect (para `?next` ou `/app`).
  * - "Lembrar de mim" (`manterConectado`): marcado = cookie persistente de
  *   30 dias; desmarcado = cookie de sessão do navegador + sessão curta (24h).
+ *
+ * **Rate limit (3 falhas / 1h, `rate-limit.server.ts`):** a chave é o IP dos
+ * headers de proxy; sem proxy, o e-mail. Toda falha conta, inclusive payload
+ * inválido, e o sucesso zera o contador. Enquanto bloqueado devolve 429 com
+ * `Retry-After`, antes de verificar a senha.
  *
  * **LGPD:** loga apenas `userId`/`action`/`result` via `safeLog` —
  * email e senha nunca tocam o logger.
@@ -23,6 +27,7 @@ import { verifyCredentials } from "~/lib/auth.server";
 import { LoginSchema } from "~/lib/schemas/auth";
 import { safeLog, logAction } from "~/lib/audit.server";
 import { createSession, getUserFromRequest, serializeSessionCookie } from "~/lib/session.server";
+import { checkRateLimit } from "~/lib/rate-limit.server";
 
 /**
  * Loader: redireciona para `/app` (ou `?next`) se o visitante já tem
@@ -42,29 +47,62 @@ export async function loader({ request }: Route.LoaderArgs) {
  * Action: processa POST do `<FormLogin>`.
  *
  * Fluxo (em ordem):
- * 1. Zod `LoginSchema.safeParse(formData)`. Se falhar → 422 com
+ * 1. `checkRateLimit`. Se bloqueado → 429 com `Retry-After`, **antes** de
+ *    tocar no banco ou no bcrypt.
+ * 2. Zod `LoginSchema.safeParse(formData)`. Se falhar → 422 com
  *    `fieldErrors` (PT-BR) por campo.
- * 2. `verifyCredentials(email, senha)`. Se null → 401 com
+ * 3. `verifyCredentials(email, senha)`. Se null → 401 com
  *    `formError: "E-mail ou senha incorretos."` (unificado).
- * 3. Sucesso: `createSession(user.id, { remember })` e `Set-Cookie __session`
- *    com flags estritas (httpOnly, sameSite=lax, secure em prod, path=/):
- *    "lembrar de mim" marcado → persistente por 30 dias; desmarcado →
- *    cookie de sessão do navegador. Redireciona para `?next` (validado)
- *    ou `/app`.
+ * 4. Sucesso: zera o contador, `createSession(user.id, { remember })` e
+ *    `Set-Cookie __session` com flags estritas (httpOnly, sameSite=lax,
+ *    secure em prod, path=/): "lembrar de mim" marcado → persistente por
+ *    30 dias; desmarcado → cookie de sessão do navegador. Redireciona para
+ *    `?next` (validado) ou `/app`.
  *
- * Não há limite de tentativas nem bloqueio de IP. Toda falha continua sendo
- * registrada na auditoria (`login.invalid_*`) com o IP em hash.
+ * Toda falha é registrada na auditoria (`login.invalid_*`, `login.rate_limited`)
+ * com o IP em hash.
  */
 export async function action({ request }: Route.ActionArgs) {
   const formData = await request.formData();
 
-  // IP apenas para auditoria (LGPD: `logAction` grava só o hash).
-  // Prioridade: x-forwarded-for > x-real-ip > clientIP (enviado pelo frontend) > "unknown"
+  // IP só a partir de headers de proxy. O campo `clientIP` do formulário foi
+  // removido: vinha do navegador, logo era escolhido por quem enviava — servia
+  // tanto para forjar o endereço na auditoria quanto para trocar de balde de
+  // rate limit a cada tentativa.
   const ip =
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-    request.headers.get("x-real-ip") ??
-    (formData.get("clientIP") as string) ??
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    request.headers.get("x-real-ip") ||
     "unknown";
+
+  const emailBruto = String(formData.get("email") ?? "").trim().toLowerCase();
+
+  // Chave do rate limit. Com IP conhecido, conta por IP. Sem IP (sem proxy na
+  // frente, caso típico de desenvolvimento), conta por e-mail: usar um balde
+  // único "unknown" trancaria a aplicação inteira por uma hora depois de três
+  // senhas erradas de qualquer pessoa.
+  const rateLimitKey =
+    ip !== "unknown" ? `ip:${ip}` : `email:${emailBruto || "desconhecido"}`;
+
+  const rl = checkRateLimit(rateLimitKey);
+  if (!rl.allowed) {
+    safeLog({
+      action: "login",
+      result: "rate_limited",
+      ip,
+      timestamp: Date.now(),
+    });
+    await logAction({ event: "login.rate_limited", ip });
+    return data(
+      {
+        formError:
+          "Muitas tentativas de acesso. Tente novamente em alguns minutos.",
+      },
+      {
+        status: 429,
+        headers: { "Retry-After": String(rl.retryAfter ?? 60) },
+      },
+    );
+  }
 
   // 1. Parse + Zod
   const parsed = LoginSchema.safeParse({
@@ -78,6 +116,9 @@ export async function action({ request }: Route.ActionArgs) {
       const key = String(issue.path[0] ?? "");
       if (key && !fieldErrors[key]) fieldErrors[key] = issue.message;
     }
+    // Payload inválido também é tentativa: um atacante que não quisesse ser
+    // contado bastava mandar o campo fora do formato.
+    checkRateLimit(rateLimitKey, "fail");
     safeLog({
       action: "login",
       result: "invalid_payload",
@@ -95,6 +136,7 @@ export async function action({ request }: Route.ActionArgs) {
   // 2. verifyCredentials (mensagem unificada)
   const user = await verifyCredentials(parsed.data.email, parsed.data.senha);
   if (!user) {
+    checkRateLimit(rateLimitKey, "fail");
     safeLog({
       action: "login",
       result: "invalid_credentials",
@@ -111,7 +153,8 @@ export async function action({ request }: Route.ActionArgs) {
     );
   }
 
-  // 3. Sucesso: cria sessão, seta cookie, redireciona
+  // 3. Sucesso: zera o contador, cria sessão, seta cookie, redireciona
+  checkRateLimit(rateLimitKey, "success");
   const remember = parsed.data.manterConectado === true;
   const sid = await createSession(user.id, undefined, { remember });
   safeLog({

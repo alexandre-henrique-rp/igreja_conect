@@ -147,4 +147,17 @@ describe("<FormLogin />", () => {
     const html = renderForm();
     expect(html).toContain("bg-accent");
   });
+
+  /**
+   * O formulário enviava um `<input type="hidden" name="clientIP">` preenchido
+   * pelo hook `useClientIP`, que buscava o endereço em `api.ipify.org`. Dois
+   * problemas: o IP de todo visitante da tela de login era entregue a um
+   * terceiro sem base legal nenhuma (LGPD art. 7º), e o valor voltava ao
+   * servidor sob controle do cliente — qualquer um podia escolher que IP
+   * apareceria na auditoria e, com o rate limit da Fase 13, que balde contar.
+   */
+  it("não envia o campo clientIP", () => {
+    const html = renderForm();
+    expect(html).not.toContain('name="clientIP"');
+  });
 });

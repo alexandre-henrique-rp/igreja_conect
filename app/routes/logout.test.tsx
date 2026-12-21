@@ -10,6 +10,7 @@ import { hashPassword } from "~/lib/auth.server";
 
 let cleanup: () => Promise<void>;
 let action: typeof import("./logout").action;
+let loader: typeof import("./logout").loader;
 let createSession: typeof import("~/lib/session.server").createSession;
 let sessionCookie: typeof import("~/lib/session.server").sessionCookie;
 
@@ -18,6 +19,7 @@ beforeAll(async () => {
   vi.resetModules();
   const mod = await import("./logout");
   action = mod.action;
+  loader = mod.loader;
   const sess = await import("~/lib/session.server");
   createSession = sess.createSession;
   sessionCookie = sess.sessionCookie;
@@ -77,5 +79,46 @@ describe("logout — action", () => {
     } as Parameters<typeof action>[0]);
     expect(res).toBeInstanceOf(Response);
     expect((res as Response).status).toBe(302);
+  });
+});
+
+/**
+ * O loader encaminhava para o `action`, então um GET derrubava a sessão.
+ * Qualquer site conseguia deslogar o usuário com `<img src=".../logout">`, e um
+ * prefetch de link ou um crawler fazia o mesmo sem intenção nenhuma. Logout é
+ * mudança de estado: só POST.
+ */
+describe("logout — loader (GET não encerra sessão)", () => {
+  it("GET com cookie válido NÃO deleta a sessão do banco", async () => {
+    const m = await prismaTest.membro.create({
+      data: {
+        nome: "Logout CSRF",
+        email: "logout-csrf@igreja.local",
+        tipo: "MEMBRO_ATIVO",
+        cargo: "ADMIN",
+        senhaHash: await hashPassword("senha-123"),
+      },
+    });
+    const sid = await createSession(m.id);
+    const cookieHeader = await sessionCookie.serialize(sid);
+
+    const res = await loader({
+      request: new Request("http://localhost/logout", {
+        method: "GET",
+        headers: { Cookie: cookieHeader },
+      }),
+    } as Parameters<typeof loader>[0]);
+
+    expect((res as Response).status).toBe(302);
+    expect(
+      await prismaTest.session.findUnique({ where: { id: sid } }),
+    ).not.toBeNull();
+  });
+
+  it("GET não manda Set-Cookie expirando o cookie", async () => {
+    const res = await loader({
+      request: new Request("http://localhost/logout", { method: "GET" }),
+    } as Parameters<typeof loader>[0]);
+    expect((res as Response).headers.get("Set-Cookie")).toBeNull();
   });
 });

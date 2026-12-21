@@ -192,7 +192,7 @@ Phase 13
 - [ ] Verificar que o loader de `logout.tsx` não limpa a sessão em GET
 - [ ] Testes: força bruta bloqueada; GET em logout é no-op
 - [ ] Demo: logins repetidos com erro são bloqueados
-- **Status:** pending
+- **Status:** in_progress
 
 
 ### Phase 14: Alinhamento com regras de negócio (M1, M2, M5, M6, M13, M14, B2)

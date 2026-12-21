@@ -165,32 +165,111 @@ describe("login — action", () => {
     expect(headers.get("Location")).toBe("/app");
   });
 
-  it("várias falhas do mesmo IP NÃO bloqueiam: a senha correta ainda entra", async () => {
-    for (let i = 0; i < 6; i++) {
-      const body = new URLSearchParams({ email: "x@x.com", senha: "errada-999" });
-      const req = new Request("http://localhost/login", {
-        method: "POST",
-        headers: {
-          "content-type": "application/x-www-form-urlencoded",
-          "x-forwarded-for": "10.0.0.99",
-        },
-        body: body.toString(),
-      });
-      const r = await action({ request: req } as Parameters<typeof action>[0]);
-      const { status } = unwrap(r);
-      expect(status).toBe(401);
+});
+
+/**
+ * Rate limit do /login (Fase 13).
+ *
+ * Até aqui a rota real não tinha nenhum: o único `checkRateLimit` do projeto
+ * estava em `app/api/auth/login.ts`, que **não está registrado em
+ * `app/routes.ts`** e portanto nunca executa. A tela de admin que lista IPs
+ * bloqueados (`membros.$id.tsx`) lia buckets que ninguém preenchia.
+ */
+function makeLoginRequest(
+  fields: Record<string, string>,
+  headers: Record<string, string> = {},
+): Request {
+  return new Request("http://localhost/login", {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      ...headers,
+    },
+    body: new URLSearchParams(fields).toString(),
+  });
+}
+
+async function tentar(
+  fields: Record<string, string>,
+  headers: Record<string, string> = {},
+) {
+  const res = await action({
+    request: makeLoginRequest(fields, headers),
+  } as Parameters<typeof action>[0]);
+  return unwrap(res);
+}
+
+describe("login — rate limit por IP", () => {
+  const IP = { "x-forwarded-for": "10.0.0.99" };
+  const ERRADA = { email: "admin-test@igreja.local", senha: "errada-999" };
+  const CERTA = { email: "admin-test@igreja.local", senha: "senha-correta-123" };
+
+  it("bloqueia a 4ª tentativa do mesmo IP com 429 e Retry-After", async () => {
+    for (let i = 0; i < 3; i++) {
+      expect((await tentar(ERRADA, IP)).status).toBe(401);
     }
-    const body = new URLSearchParams({ email: "admin-test@igreja.local", senha: "senha-correta-123" });
-    const okReq = new Request("http://localhost/login", {
-      method: "POST",
-      headers: {
-        "content-type": "application/x-www-form-urlencoded",
-        "x-forwarded-for": "10.0.0.99",
-      },
-      body: body.toString(),
-    });
-    const ok = await action({ request: okReq } as Parameters<typeof action>[0]);
-    const { status } = unwrap(ok);
-    expect(status).toBe(302);
+
+    const bloqueado = await tentar(ERRADA, IP);
+    expect(bloqueado.status).toBe(429);
+    const retryAfter = Number(bloqueado.headers.get("Retry-After"));
+    expect(retryAfter).toBeGreaterThan(0);
+    expect(retryAfter).toBeLessThanOrEqual(3600);
+  });
+
+  it("o bloqueio vale mesmo com a senha correta (senão não barra nada)", async () => {
+    for (let i = 0; i < 3; i++) await tentar(ERRADA, IP);
+    expect((await tentar(CERTA, IP)).status).toBe(429);
+  });
+
+  it("não devolve 429 antes de estourar o limite", async () => {
+    expect((await tentar(ERRADA, IP)).status).toBe(401);
+    expect((await tentar(ERRADA, IP)).status).toBe(401);
+    expect((await tentar(CERTA, IP)).status).toBe(302);
+  });
+
+  it("contador é por IP: outro IP não herda o bloqueio", async () => {
+    for (let i = 0; i < 3; i++) await tentar(ERRADA, IP);
+    expect((await tentar(ERRADA, IP)).status).toBe(429);
+    expect(
+      (await tentar(ERRADA, { "x-forwarded-for": "10.0.0.100" })).status,
+    ).toBe(401);
+  });
+
+  it("login bem-sucedido zera o contador do IP", async () => {
+    await tentar(ERRADA, IP);
+    await tentar(ERRADA, IP);
+    expect((await tentar(CERTA, IP)).status).toBe(302);
+    // Se o sucesso não zerasse, a próxima falha seria a 3ª e a seguinte, 429.
+    expect((await tentar(ERRADA, IP)).status).toBe(401);
+    expect((await tentar(ERRADA, IP)).status).toBe(401);
+  });
+
+  it("payload inválido também conta como tentativa", async () => {
+    for (let i = 0; i < 3; i++) {
+      expect((await tentar({ email: "nao-eh-email", senha: "x" }, IP)).status).toBe(
+        422,
+      );
+    }
+    expect((await tentar(ERRADA, IP)).status).toBe(429);
+  });
+
+  it("o campo clientIP do formulário não serve de chave: rotacioná-lo não burla o limite", async () => {
+    for (let i = 0; i < 3; i++) {
+      await tentar({ ...ERRADA, clientIP: `1.2.3.${i}` }, IP);
+    }
+    const res = await tentar({ ...ERRADA, clientIP: "9.9.9.9" }, IP);
+    expect(res.status).toBe(429);
+  });
+
+  it("sem header de IP, a chave é o e-mail (não um balde global que tranca todo mundo)", async () => {
+    for (let i = 0; i < 3; i++) {
+      expect((await tentar(ERRADA)).status).toBe(401);
+    }
+    expect((await tentar(ERRADA)).status).toBe(429);
+
+    // Outra conta continua podendo tentar.
+    expect(
+      (await tentar({ email: "outro@igreja.local", senha: "errada-999" })).status,
+    ).toBe(401);
   });
 });

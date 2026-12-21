@@ -805,11 +805,16 @@ model AuditLog {
   actorId   String? // quem executou
   actorRole String?
   details   String? // JSON string
-  ipHash    String? // SHA-256 do IP (LGPD)
+  ipHash    String? // HMAC-SHA256 do IP com segredo (LGPD art. 46)
   userAgent String?
   createdAt DateTime @default(now())
 
-  membro Membro? @relation("AuditLogs", fields: [membroId], references: [id], onDelete: Cascade)
+  /// `SetNull`, não `Cascade`: a trilha de auditoria tem de sobreviver à
+  /// exclusão do membro. Com `Cascade`, apagar um registro apagava junto a
+  /// prova de que ele existiu e de quem o manipulou — inclusive a prova de
+  /// atendimento a um pedido de eliminação (LGPD art. 18, VI). Zerar o
+  /// vínculo já desassocia o log do titular, que é o efeito desejado.
+  membro Membro? @relation("AuditLogs", fields: [membroId], references: [id], onDelete: SetNull)
 
   @@index([membroId])
   @@index([event, createdAt])

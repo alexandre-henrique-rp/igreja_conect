@@ -3,7 +3,8 @@
  *
  * Server-side: invalida a sessão (deleta da tabela `sessions`) e
  * limpa o cookie `__session` (Set-Cookie Max-Age=0). Idempotente —
- * funciona sem cookie (sem sessão) também.
+ * funciona sem cookie (sem sessão) também. **Só o POST encerra a sessão**;
+ * o GET apenas redireciona para `/login` (ver `loader`).
  *
  * **Por que rota em vez de action em /app**: o logout deve estar
  * acessível de qualquer ponto do app autenticado (topbar) e mesmo
@@ -61,9 +62,14 @@ export async function action({ request }: Route.ActionArgs): Promise<Response> {
 }
 
 /**
- * Loader: redireciona para /login (logout deve ser POST).
- * Aceitar GET aqui facilita links diretos e bots, e ainda limpa o cookie.
+ * Loader: GET não encerra sessão. Apenas redireciona para `/login`.
+ *
+ * Antes este loader chamava o `action`, então qualquer GET derrubava a sessão.
+ * Isso é CSRF de logout: bastava um site de terceiros embutir
+ * `<img src="https://.../logout">` para deslogar quem estivesse autenticado, e
+ * um prefetch de link ou um crawler produzia o mesmo efeito sem intenção. Logout
+ * muda estado no servidor, então só POST (`<Form method="post">` na Sidebar).
  */
-export async function loader({ request }: Route.LoaderArgs): Promise<Response> {
-  return action({ request, params: {}, context: {} } as Route.ActionArgs);
+export async function loader(): Promise<Response> {
+  return redirect("/login");
 }
