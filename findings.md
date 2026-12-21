@@ -1017,3 +1017,32 @@ real de banco**. Os testes verificam a garantia observável — a condição est
 Pelo mesmo motivo o `P2002` não se manifestou. A comparação de payload, que era
 a falha real, está coberta. Marcado nos comentários dos testes para não dar falsa
 confiança.
+
+---
+
+# Fase 12 — Roteamento e tratamento de erro
+
+## Uma rota existia mas não era alcançável
+
+`app/routes/app/financeiro.transferencias.$id.tsx` tinha loader, action e UI
+completos, e a Sidebar linkava para `/app/financeiro/transferencias`. A rota
+nunca foi registrada em `app/routes.ts`: qualquer clique caía no 404.
+
+Nenhum teste podia pegar isso, porque todos os testes de rota importam o módulo
+diretamente — o registro é exatamente a parte que ninguém exercitava. Por isso
+`app/routes.test.ts` passou a testar o **invariante**: todo link da Sidebar tem
+rota registrada. Provado por reversão (desregistrar a rota faz o teste falhar).
+
+## `throw new Response` perdia os valores do formulário
+
+Em `membros.novo.tsx` e `membros.$id.tipo.tsx` os erros de validação eram
+lançados como `Response`, o que sobe para o `ErrorBoundary` e descarta tudo que
+o usuário digitou. Trocado por `return data({ errors }, { status: 422 })`, que
+volta para o componente com os campos preenchidos.
+
+## `error.message` cru na tela
+
+Mensagens do Prisma (`Unique constraint failed on the fields: (\`email\`)`)
+chegavam ao usuário final. `app/lib/error-messages.ts` mapeia os códigos para
+texto de domínio e cai em `MENSAGEM_GENERICA` no que não reconhece — o mapa é
+allowlist, não blocklist, para não vazar o próximo erro desconhecido.

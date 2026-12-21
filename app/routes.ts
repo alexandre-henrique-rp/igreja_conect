@@ -120,6 +120,14 @@ export default [
         "financeiro/transferencias/nova",
         "routes/app/financeiro.transferencia-nova.tsx",
       ),
+      // Listagem. Estava ausente do registro apesar de o arquivo existir
+      // completo (meta, loader e componente), e a Sidebar já apontar para cá:
+      // o link dava 404. Vem depois de "/nova" e antes de "/:id" para que o
+      // segmento literal não seja capturado pelo parâmetro.
+      route(
+        "financeiro/transferencias",
+        "routes/app/financeiro.transferencias._index.tsx",
+      ),
       route(
         "financeiro/transferencias/:id",
         "routes/app/financeiro.transferencias.$id.tsx",

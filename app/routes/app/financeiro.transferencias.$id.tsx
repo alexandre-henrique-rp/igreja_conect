@@ -13,6 +13,7 @@
  * @see app/lib/transferencias.server.ts
  */
 import { Link } from "react-router";
+import { mensagemDeErro } from "~/lib/error-messages";
 import { Button, Breadcrumb, BreadcrumbItem, BreadcrumbSeparator, PageHeader } from "~/components/ds";
 import { ErrorAlert } from "~/components/ErrorAlert";
 import { prisma } from "~/db/prisma.server";
@@ -238,7 +239,9 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
       message = error.statusText || message;
     }
   } else if (error instanceof Error) {
-    message = error.message;
+    // Traduz código do Prisma e nunca expõe detalhe de implementação em
+    // produção; `mensagemDeErro` mostra o original só em DEV.
+    message = mensagemDeErro(error);
   }
   return (
     <main className="p-4 sm:p-6 max-w-3xl mx-auto">

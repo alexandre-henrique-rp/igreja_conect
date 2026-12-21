@@ -64,6 +64,26 @@ async function makeAuthUser(cargo: "ADMIN" | "PASTOR" | "SECRETARIO" | null = "A
   return { id: m.id, nome: m.nome, cargo };
 }
 
+
+/**
+ * Lê corpo e status de `data(valor, init)`, que devolve `DataWithResponseInit`
+ * e não `Response`. A action usa `return data(...)` para que o componente leia
+ * `actionData.errors` direto, sem precisar de `.json()`.
+ */
+function resultData(res: unknown): any {
+  return (res as { data?: unknown }).data ?? res;
+}
+
+function resultStatus(res: unknown): number | undefined {
+  return (res as { init?: { status?: number } }).init?.status;
+}
+
+/** Estreita para `Response` no caminho de redirect. */
+function comoResponse(res: unknown): Response {
+  if (!(res instanceof Response)) throw new Error("esperava Response (redirect)");
+  return res;
+}
+
 describe("eventos.novo — loader", () => {
   it("carrega a lista de membros com sucesso", async () => {
     const user = await makeAuthUser("ADMIN");
@@ -107,7 +127,7 @@ describe("eventos.novo — action", () => {
     };
 
     const request = makePostRequest(payload);
-    const response = await action({ request, params: {}, context } as any);
+    const response = comoResponse(await action({ request, params: {}, context } as any));
 
     expect(response.status).toBe(302);
     expect(response.headers.get("Location")).toBe("/app/eventos");
@@ -138,9 +158,8 @@ describe("eventos.novo — action", () => {
     const request = makePostRequest(payload);
     const response = await action({ request, params: {}, context } as any);
 
-    expect(response.status).toBe(422);
-    const body = await response.json();
-    expect(body.errors.titulo).toBeTruthy();
-    expect(body.errors.dataInicio).toBeTruthy();
+    expect(resultStatus(response)).toBe(422);
+    expect(resultData(response).errors.titulo).toBeTruthy();
+    expect(resultData(response).errors.dataInicio).toBeTruthy();
   });
 });

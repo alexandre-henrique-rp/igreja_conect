@@ -175,3 +175,9 @@ com a suíte.
 Respondidas durante a execução da suíte, serão aplicadas em seguida:
 1. Corrigir o drift de `cultos` gerando migration de `executado` + `migrate resolve --applied`.
 2. Apagar `prisma/dev.db` (resíduo de 20 KB).
+
+## Fase 12 — Roteamento e tratamento de erro (concluída)
+- `npm test`: 122 arquivos, 1330 testes, todos verdes (212s).
+- Rota `/financeiro/transferencias` registrada; invariante Sidebar↔rotas coberto por `app/routes.test.ts`.
+- `throw new Response` → `return data(..., { status: 422 })` em membros.novo e membros.$id.tipo.
+- `app/lib/error-messages.ts` com allowlist de códigos Prisma; `ErrorBoundary` nas 4 rotas tocadas.

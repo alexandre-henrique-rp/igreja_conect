@@ -16,6 +16,7 @@
  * @see docs/REGRAS_DE_NEGOCIO.md (RN-FIN-05)
  */
 import { data, Link, redirect, useActionData, useNavigation } from "react-router";
+import { mensagemDeErro } from "~/lib/error-messages";
 import { todayInSaoPaulo } from "~/lib/date";
 import { useState } from "react";
 import { ZodError } from "zod";
@@ -461,7 +462,7 @@ export default function NovoLancamento({
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
   let message = "Ocorreu um erro inesperado ao processar o lançamento.";
   if (error instanceof Error) {
-    message = error.message;
+    message = mensagemDeErro(error);
   }
   return (
     <div className="p-6 max-w-4xl mx-auto">

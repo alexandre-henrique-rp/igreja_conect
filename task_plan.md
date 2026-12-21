@@ -4,10 +4,10 @@
 Corrigir os bugs da auditoria do Igreja Conect (RR7 + Prisma + SQLite), em ordem de severidade e depois os itens de frontend/CSS, com cada fase entregando um incremento funcional e testável, escrevendo o teste que falha antes da correção (TDD).
 
 ## Next Step
-Fase 12: roteamento e tratamento de erro. Registrar `/financeiro/transferencias` em `app/routes.ts` (a rota tem loader mas não está registrada e a Sidebar aponta para ela), trocar `throw new Response(422)` por `return data(..., {status: 422})` em `membros.novo.tsx` e `membros.$id.tipo.tsx`, e mapear códigos Prisma para mensagens de domínio em vez de exibir `error.message` cru.
+Fase 13: endurecimento de autenticação. Adicionar rate limit por IP no `app/routes/public/login.tsx` antes da verificação de senha (hoje inexistente — o próprio comentário no arquivo admite), trocar o hash de IP por HMAC em `audit.server.ts`, mudar `AuditLog` para `onDelete: SetNull` (`schema.prisma:802`) e verificar se o loader de `logout.tsx` limpa sessão em GET (CSRF).
 
 ## Current Phase
-Phase 12
+Phase 13
 
 ## Phases
 
@@ -174,13 +174,15 @@ Phase 12
 
 
 ### Phase 12: Roteamento e tratamento de erro (M2, M3, B1)
-- [ ] Registrar `/financeiro/transferencias` em `app/routes.ts`
-- [ ] Trocar `throw Response` por `data(..., {status: 422})` em `membros.novo.tsx` ~67-70 e ~115-118 e em `membros.$id.tipo.tsx`
-- [ ] Status 422 em `membros.$id.tsx` ~229
-- [ ] Mapear códigos Prisma para mensagens de domínio; nunca exibir `error.message` bruto
-- [ ] Testes: erros de validação aparecem no campo; link da sidebar resolve
-- [ ] Demo: formulário mostra erros por campo
-- **Status:** pending
+- [x] Registrar `/financeiro/transferencias` em `app/routes.ts`
+- [x] Trocar `throw Response` por `data(..., {status: 422})` em `membros.novo.tsx` e em `membros.$id.tipo.tsx`
+- [x] Status 422 em `membros.$id.tsx`
+- [x] Mapear códigos Prisma para mensagens de domínio em `app/lib/error-messages.ts`; nunca exibir `error.message` bruto
+- [x] `ErrorBoundary` em `membros.novo`, `membros.$id.tipo`, `eventos.novo` e nas rotas de financeiro tocadas
+- [x] Testes: `app/routes.test.ts` (5) garante que todo link da Sidebar tem rota registrada; `error-messages.test.ts` (10)
+- [x] Prova por reversão: ao desregistrar a rota de transferências o teste novo falha
+- [x] Demo: `npm test` verde — 122 arquivos, 1330 testes
+- **Status:** complete
 
 
 ### Phase 13: Endurecimento de autenticação (M4 e itens LGPD)

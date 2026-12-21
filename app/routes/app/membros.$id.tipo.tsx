@@ -18,6 +18,7 @@
  * @see docs/REGRAS_DE_NEGOCIO.md (RN-MEM-06)
  */
 import type { Route } from "./+types/membros.$id.tipo";
+import { data } from "react-router";
 import { ZodError } from "zod";
 import { userContext } from "~/lib/user-context";
 import { promoverTipo } from "~/lib/members.server";
@@ -57,10 +58,10 @@ export async function action({ request, params, context }: Route.ActionArgs) {
   const formData = await request.formData();
   const tipoRaw = formData.get("tipo");
   if (typeof tipoRaw !== "string") {
-    throw new Response(
-      JSON.stringify({ fieldErrors: { tipo: "Tipo é obrigatório." } }),
-      { status: 422, headers: { "Content-Type": "application/json" } }
-    );
+    // `return data(...)` em vez de `throw`: com throw o React Router trata como
+    // erro, `actionData` fica indefinido e o usuário vê o ErrorBoundary em vez
+    // da mensagem ao lado do campo.
+    return data({ fieldErrors: { tipo: "Tipo é obrigatório." } }, { status: 422 });
   }
 
   try {
@@ -83,16 +84,10 @@ export async function action({ request, params, context }: Route.ActionArgs) {
           fieldErrors[key] = issue.message;
         }
       }
-      throw new Response(JSON.stringify({ fieldErrors }), {
-        status: 422,
-        headers: { "Content-Type": "application/json" },
-      });
+      return data({ fieldErrors }, { status: 422 });
     }
     if (e instanceof NotFoundError) {
-      throw new Response(
-        JSON.stringify({ formError: "Membro não encontrado." }),
-        { status: 404, headers: { "Content-Type": "application/json" } }
-      );
+      return data({ formError: "Membro não encontrado." }, { status: 404 });
     }
     throw e;
   }

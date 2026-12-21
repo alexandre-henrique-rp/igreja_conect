@@ -2,6 +2,7 @@
  * Rota /app/eventos/novo — Criar Novo Evento.
  */
 import { useState } from "react";
+import { mensagemDeErro } from "~/lib/error-messages";
 import { Form, Link, useNavigation, redirect, data } from "react-router";
 import type { Route } from "./+types/eventos.novo";
 import { userContext } from "~/lib/user-context";
@@ -48,10 +49,9 @@ export async function action({ request, context }: Route.ActionArgs) {
   const parsed = eventoSchema.safeParse(formData);
 
   if (!parsed.success) {
-    return new Response(
-      JSON.stringify({ errors: parsed.error.flatten().fieldErrors }),
-      { status: 422, headers: { "Content-Type": "application/json" } }
-    );
+    // `return data(...)` em vez de montar a Response à mão: o componente lê
+    // `actionData.errors`, e uma Response crua exige que ele faça `.json()`.
+    return data({ errors: parsed.error.flatten().fieldErrors }, { status: 422 });
   }
 
   // Concatenar Data e Hora para o formato ISO aceito pelo Date constructor
@@ -79,11 +79,11 @@ export async function action({ request, context }: Route.ActionArgs) {
       status: 302,
       headers: { Location: "/app/eventos" },
     });
-  } catch (error: any) {
-    return new Response(
-      JSON.stringify({ error: error instanceof Error ? error.message : "Erro ao criar o evento." }),
-      { status: 400, headers: { "Content-Type": "application/json" } }
-    );
+  } catch (error: unknown) {
+    // Não expõe `error.message` cru: um erro do Prisma revelaria nome de tabela
+    // e de constraint. `mensagemDeErro` traduz os códigos conhecidos e cai numa
+    // mensagem genérica no resto.
+    return data({ error: mensagemDeErro(error) }, { status: 400 });
   }
 }
 

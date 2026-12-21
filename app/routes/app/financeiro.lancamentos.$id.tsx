@@ -18,6 +18,7 @@
  * @see app/lib/storage/signed-url.server.ts (signed URLs)
  */
 import { Form, Link, data } from "react-router";
+import { mensagemDeErro } from "~/lib/error-messages";
 import { Button, Breadcrumb, BreadcrumbItem, BreadcrumbSeparator, PageHeader } from "~/components/ds";
 import { ComprovanteUpload } from "~/components/ComprovanteUpload";
 import { ErrorAlert } from "~/components/ErrorAlert";
@@ -478,7 +479,9 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
       message = error.statusText || message;
     }
   } else if (error instanceof Error) {
-    message = error.message;
+    // Traduz código do Prisma e nunca expõe detalhe de implementação em
+    // produção; `mensagemDeErro` mostra o original só em DEV.
+    message = mensagemDeErro(error);
   }
   return (
     <main className="p-4 sm:p-6 max-w-3xl mx-auto">

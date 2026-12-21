@@ -89,6 +89,21 @@ async function makeAuthUser(cargo: "ADMIN" | "LIDER_MINISTERIO" = "ADMIN"): Prom
   return { id: m.id, nome: m.nome, cargo };
 }
 
+
+/**
+ * Lê corpo e status de `data(valor, init)`, que devolve `DataWithResponseInit`
+ * em vez de `Response`. A action usa `return data(...)` de propósito: com
+ * `throw`, `actionData` nunca é preenchido e o usuário vê o ErrorBoundary em vez
+ * dos erros ao lado dos campos.
+ */
+function resultData(res: unknown): any {
+  return (res as { data?: unknown }).data ?? res;
+}
+
+function resultStatus(res: unknown): number | undefined {
+  return (res as { init?: { status?: number } }).init?.status;
+}
+
 describe("membros.novo — action (S02-T06)", () => {
   it("sucesso: cria membro VISITANTE e redireciona 302 para /app/membros/:id", async () => {
     const user = await makeAuthUser();
@@ -124,32 +139,18 @@ describe("membros.novo — action (S02-T06)", () => {
       email: "duplicado@x.com",
     });
 
-    try {
-      await action(actionArgs(request, user));
-      expect.fail("deveria ter lançado");
-    } catch (e) {
-      expect(e).toBeInstanceOf(Response);
-      const res = e as Response;
-      expect(res.status).toBe(422);
-      const body = await res.json();
-      expect(body.fieldErrors?.email).toBe("Este e-mail já está cadastrado.");
-    }
+    const res = await action(actionArgs(request, user));
+    expect(resultStatus(res)).toBe(422);
+      expect(resultData(res).fieldErrors?.email).toBe("Este e-mail já está cadastrado.");
   });
 
   it("validação Zod falha (nome < 2 chars): 422 com fieldErrors", async () => {
     const user = await makeAuthUser();
     const request = makePostRequest({ nome: "A", tipo: "VISITANTE" });
 
-    try {
-      await action(actionArgs(request, user));
-      expect.fail("deveria ter lançado");
-    } catch (e) {
-      expect(e).toBeInstanceOf(Response);
-      const res = e as Response;
-      expect(res.status).toBe(422);
-      const body = await res.json();
-      expect(body.fieldErrors?.nome).toBeTruthy();
-    }
+    const res = await action(actionArgs(request, user));
+    expect(resultStatus(res)).toBe(422);
+      expect(resultData(res).fieldErrors?.nome).toBeTruthy();
   });
 
   it("validação Zod falha (CEP inválido): 422 com mensagem PT-BR", async () => {
@@ -160,13 +161,11 @@ describe("membros.novo — action (S02-T06)", () => {
       cep: "123",
     });
 
-    try {
-      await action(actionArgs(request, user));
-      expect.fail("deveria ter lançado");
-    } catch (e) {
-      const body = await (e as Response).json();
-      expect(body.fieldErrors?.cep).toBe("CEP inválido. Use o formato 00000-000.");
-    }
+    const res = await action(actionArgs(request, user));
+    expect(resultStatus(res)).toBe(422);
+    expect(resultData(res).fieldErrors?.cep).toBe(
+      "CEP inválido. Use o formato 00000-000.",
+    );
   });
 
   it("dataBatismo < dataConversao: 422 com fieldError.dataBatismo", async () => {
@@ -178,15 +177,11 @@ describe("membros.novo — action (S02-T06)", () => {
       dataBatismo: "2020-05-10",
     });
 
-    try {
-      await action(actionArgs(request, user));
-      expect.fail("deveria ter lançado");
-    } catch (e) {
-      const body = await (e as Response).json();
-      expect(body.fieldErrors?.dataBatismo).toBe(
-        "Data de batismo não pode ser anterior à data de conversão."
-      );
-    }
+    const res = await action(actionArgs(request, user));
+    expect(resultStatus(res)).toBe(422);
+    expect(resultData(res).fieldErrors?.dataBatismo).toBe(
+      "Data de batismo não pode ser anterior à data de conversão.",
+    );
   });
 
   it("GATE LGPD: rejeita cpf no payload via Zod .strict()", async () => {
@@ -197,13 +192,9 @@ describe("membros.novo — action (S02-T06)", () => {
       cpf: "529.982.247-25",
     });
 
-    try {
-      await action(actionArgs(request, user));
-      expect.fail("deveria ter lançado");
-    } catch (e) {
-      // .strict() gera issue com code "unrecognized_keys"
-      expect(e).toBeInstanceOf(Response);
-      expect((e as Response).status).toBe(422);
-    }
+    // `.strict()` gera issue com code "unrecognized_keys"; o gate continua
+    // valendo, o membro não é criado.
+    const res = await action(actionArgs(request, user));
+    expect(resultStatus(res)).toBe(422);
   });
 });

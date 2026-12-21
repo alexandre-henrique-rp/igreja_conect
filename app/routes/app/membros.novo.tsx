@@ -70,10 +70,11 @@ export async function action({ request, context }: Route.ActionArgs) {
           fieldErrors[path] = issue.message;
         }
       }
-      throw new Response(
-        JSON.stringify({ fieldErrors, defaultValues: raw }),
-        { status: 422, headers: { "Content-Type": "application/json" } }
-      );
+      // `return data(...)` em vez de `throw new Response(...)`: com throw, o
+      // React Router trata como erro e `actionData` nunca é preenchido, então o
+      // usuário vê o ErrorBoundary em vez dos erros ao lado dos campos. Este
+      // componente lê `actionData.fieldErrors` logo abaixo.
+      return data({ fieldErrors, defaultValues: raw }, { status: 422 });
     }
     throw e;
   }
@@ -118,9 +119,9 @@ export async function action({ request, context }: Route.ActionArgs) {
     });
   } catch (e) {
     if (e instanceof EmailDuplicadoError) {
-      throw new Response(
-        JSON.stringify({ fieldErrors: { email: e.message }, defaultValues: raw }),
-        { status: 422, headers: { "Content-Type": "application/json" } }
+      return data(
+        { fieldErrors: { email: e.message }, defaultValues: raw },
+        { status: 422 },
       );
     }
     throw e;

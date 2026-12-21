@@ -26,6 +26,7 @@
  * @see design/private-membros-detail.DESIGN.md
  */
 import type React from "react";
+import { mensagemDeErro } from "~/lib/error-messages";
 import { useEffect, useRef, useState } from "react";
 import {
   Form,
@@ -1075,7 +1076,9 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
     message =
       "O membro que você procura não existe ou você não tem permissão para vê-lo.";
   } else if (error instanceof Error) {
-    message = error.message;
+    // Traduz código do Prisma e nunca expõe detalhe de implementação em
+    // produção; `mensagemDeErro` mostra o original só em DEV.
+    message = mensagemDeErro(error);
   }
 
   return (
