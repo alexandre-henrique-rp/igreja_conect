@@ -97,13 +97,23 @@ A igreja pode criar múltiplos caixas (ex: *Caixa da Cantina*, *Caixa de Missõe
 
 ### RN-FIN-03 — Autonomia de Aprovação Baseada em Saldo Real
 
-Os operadores com perfil `FINANCEIRO` ou `SECRETARIO(A)` possuem autonomia total para aprovar pedidos de compra, ordens de pagamento e saídas financeiras **desde que o caixa selecionado possua saldo igual ou superior ao valor do débito** (RN-FIN-04).
+Os operadores com perfil `FINANCEIRO` ou `SECRETARIO(A)` possuem autonomia para aprovar pedidos de compra, ordens de pagamento e saídas financeiras, observadas as travas de saldo descritas em RN-FIN-04.
 
-### RN-FIN-04 — Trava Abrangente de Saldo Insuficiente
+### RN-FIN-04 — Travas de Saldo por Tipo de Operação
 
-O sistema **bloqueia sumariamente** a aprovação de qualquer saída financeira caso o Caixa selecionado para a operação não possua saldo suficiente. **Não** é permitida a geração de saldos negativos em caixas individuais.
+A trava de saldo **não é uniforme**, e a diferença é proposital.
 
-> Implementação em `app/lib/finance.server.ts` (`travarSaida()`) e `app/lib/lancamentos.server.ts`. Helper: `assertNonNegative(cents, context)` em `app/lib/money.server.ts`.
+| Operação | Saldo negativo | Motivo |
+|---|---|---|
+| **Lançamento de SAÍDA** | **permitido** | Uma despesa que já ocorreu precisa ser registrada mesmo que o caixa não a cubra. Impedir o registro não impede o gasto: só esconde o rombo e deixa a contabilidade mentindo. |
+| **Transferência entre caixas** | **bloqueado** | Não há fato consumado a registrar: é uma escolha do operador no momento. Permitir seria fabricar dinheiro movendo saldo que não existe. |
+| **Compra de requisição** | **bloqueado** | Mesma lógica da transferência: a compra está sendo autorizada agora, com saldo conhecido. |
+
+Em todos os casos o caixa precisa existir e **não** estar arquivado, e o valor precisa ser inteiro positivo em centavos.
+
+> Implementação: `assertSaldoSuficiente(caixaId, valorCentavos, context, options)` em `app/lib/finance.server.ts`. A opção `permitirSaldoNegativo` é usada **apenas** por `criarLancamento` (`app/lib/lancamentos.server.ts`).
+>
+> **Histórico:** a redação anterior afirmava que o sistema "bloqueia sumariamente" qualquer saída sem saldo e que saldo negativo nunca é permitido. Isso deixou de valer no commit `e92d6e49`, que liberou o saldo negativo em lançamentos de saída deliberadamente. A regra foi reescrita para descrever o comportamento real, em vez de manter um texto que o código não cumpria. O mesmo trecho citava um `travarSaida()` que nunca existiu no código.
 
 ### RN-FIN-05 — Ofertas Avulsas Anônimas
 

@@ -60,7 +60,7 @@ Prover gestão financeira transparente e simplificada baseada em fluxo de caixa 
   - **Dízimos** — vinculados a membro cadastrado (RN-FIN-05).
   - **Ofertas / Campanhas** — aceitam anonimato (sem rastreamento de doador).
 - **Lançamento de Saídas e Compras** — registro de contas a pagar, despesas operacionais, manutenção, compra de estoque.
-- **Motor de Validação de Saldo** — camada service (`travarSaida()`) intercepta toda aprovação de despesa e compara com saldo líquido do caixa. Bloqueia com mensagem clara em caso de inconsistência.
+- **Motor de Validação de Saldo** — camada service (`assertSaldoSuficiente()` em `app/lib/finance.server.ts`) valida caixa existente, caixa não arquivado e valor positivo. O bloqueio por saldo insuficiente vale para transferência entre caixas e compra de requisição; lançamento de saída admite saldo negativo de propósito (ver RN-FIN-04).
 - **Análise de Fluxo de Caixa** — dashboard com gráficos de entradas vs saídas, saldos disponíveis, séries temporais.
 - **Requisições de Compra** — aprovação integrada com o financeiro (RN-EST-06).
 - **Relatórios Financeiros** (Cycle 4, read-only):
