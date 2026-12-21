@@ -1076,8 +1076,24 @@ pelo segundo termo do OU, qualquer string que contenha o nome. Mas isso é
 secundário: o passo 2 nem consulta o resultado do passo 1.
 
 Não há infraestrutura de e-mail no projeto (sem nodemailer, SMTP, Resend ou
-SendGrid), então o fluxo padrão de token por e-mail exige decisão antes de
-codificar. **Correção pendente de decisão do usuário.**
+SendGrid).
+
+**Correção (decisão do usuário: opção a).** O autosserviço foi removido: a rota
+virou página informativa, sem `action` e sem formulário. A redefinição passou a
+ser o fluxo de convite, que já existia e já era seguro — um administrador gera o
+link em `/app/membros/:id` (`intent=gerar-convite`, gate de ADMIN) e o membro
+define a própria senha em `/convite/:token`, com token UUID v4 de uso único,
+validade de 2 horas e consumo transacional. Nenhum código novo de autenticação
+foi escrito; só foi apagado o caminho inseguro.
+
+O teste que restou é estrutural: trava a **ausência** de `action` na rota
+pública. Não dá para testar que um POST não troca a senha chamando uma função
+que não existe mais; o que precisa ficar guardado é que ninguém reintroduza o
+caminho de escrita. Provado por reversão (adicionar um `action` vazio faz o
+teste falhar).
+
+Os schemas `RecuperarSenhaStep1Schema` e `RecuperarSenhaStep2Schema` foram
+removidos de `schemas/auth.ts` junto com o formulário.
 
 ## O único rate limit do projeto estava em código morto
 

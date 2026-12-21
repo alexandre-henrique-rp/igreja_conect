@@ -4,10 +4,10 @@
 Corrigir os bugs da auditoria do Igreja Conect (RR7 + Prisma + SQLite), em ordem de severidade e depois os itens de frontend/CSS, com cada fase entregando um incremento funcional e testável, escrevendo o teste que falha antes da correção (TDD).
 
 ## Next Step
-Fase 13: endurecimento de autenticação. Adicionar rate limit por IP no `app/routes/public/login.tsx` antes da verificação de senha (hoje inexistente — o próprio comentário no arquivo admite), trocar o hash de IP por HMAC em `audit.server.ts`, mudar `AuditLog` para `onDelete: SetNull` (`schema.prisma:802`) e verificar se o loader de `logout.tsx` limpa sessão em GET (CSRF).
+Fase 14: alinhamento com as regras de negócio. **Bloqueada** — depende de quatro decisões do usuário: escopo de LIDER_MINISTERIO (o código filtra por `discipuladorId`, a matriz diz "ministério" e `SessionUser` não tem `ministerioLideranca`), DISCIPULADOR como `Cargo` no enum, acesso de SECRETARIO a escalas e dashboard, e entrada de consumo para PASTOR.
 
 ## Current Phase
-Phase 13
+Phase 14
 
 ## Phases
 
@@ -186,13 +186,19 @@ Phase 13
 
 
 ### Phase 13: Endurecimento de autenticação (M4 e itens LGPD)
-- [ ] Rate limit e checagem de bloqueio por IP em `app/routes/public/login.tsx` antes da verificação de senha
-- [ ] HMAC para o hash de IP em `audit.server.ts` ~45
-- [ ] `AuditLog` com `onDelete: SetNull` em vez de `Cascade`
-- [ ] Verificar que o loader de `logout.tsx` não limpa a sessão em GET
-- [ ] Testes: força bruta bloqueada; GET em logout é no-op
-- [ ] Demo: logins repetidos com erro são bloqueados
-- **Status:** in_progress
+- [x] Rate limit e checagem de bloqueio por IP em `app/routes/public/login.tsx` antes da verificação de senha
+- [x] ACHADO: o único `checkRateLimit` vivia em `app/api/auth/login.ts`, rota **não registrada** — nunca executava, e a tela de admin de IPs bloqueados ficava vazia
+- [x] Chave do limite é o IP de headers de proxy; sem header, o e-mail (balde único `unknown` trancaria todo o login)
+- [x] Removido o campo `clientIP` e o hook `useClientIP`: era chave de rate limit escolhida pelo cliente e mandava o IP de todo visitante para `api.ipify.org`
+- [x] HMAC para o hash de IP em `audit.server.ts` — já resolvido na Fase 10
+- [x] `AuditLog` com `onDelete: SetNull` em vez de `Cascade` + migração `20261220234500`
+- [x] Loader de `logout.tsx` chamava o `action`: GET encerrava sessão (CSRF por `<img src>`, prefetch, crawler). Agora só redireciona
+- [x] ACHADO CRÍTICO: `/recuperar-senha` permitia takeover de conta com um POST — o passo 2 gravava a senha sem verificar o passo 1
+- [x] Decisão do usuário (opção a): autosserviço removido; redefinição pelo fluxo de convite, que é autenticado e tokenizado
+- [x] Testes: 8 de rate limit, 2 de logout por GET, 1 de retenção de auditoria, 1 de ausência de `clientIP`, 3 da rota de recuperação
+- [x] Provas por reversão: RED de 10 testes antes da correção; `action` reintroduzido na rota pública derruba a guarda
+- [x] Demo: 4ª tentativa do mesmo IP devolve 429 com `Retry-After`
+- **Status:** complete
 
 
 ### Phase 14: Alinhamento com regras de negócio (M1, M2, M5, M6, M13, M14, B2)

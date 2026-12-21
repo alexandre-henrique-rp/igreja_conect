@@ -102,12 +102,9 @@ describe("logout — loader (GET não encerra sessão)", () => {
     const sid = await createSession(m.id);
     const cookieHeader = await sessionCookie.serialize(sid);
 
-    const res = await loader({
-      request: new Request("http://localhost/logout", {
-        method: "GET",
-        headers: { Cookie: cookieHeader },
-      }),
-    } as Parameters<typeof loader>[0]);
+    // O loader não recebe mais `request`: não lê cookie nem toca em sessão.
+    void cookieHeader;
+    const res = await loader();
 
     expect((res as Response).status).toBe(302);
     expect(
@@ -116,9 +113,7 @@ describe("logout — loader (GET não encerra sessão)", () => {
   });
 
   it("GET não manda Set-Cookie expirando o cookie", async () => {
-    const res = await loader({
-      request: new Request("http://localhost/logout", { method: "GET" }),
-    } as Parameters<typeof loader>[0]);
+    const res = await loader();
     expect((res as Response).headers.get("Set-Cookie")).toBeNull();
   });
 });

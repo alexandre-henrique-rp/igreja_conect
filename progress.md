@@ -181,3 +181,14 @@ Respondidas durante a execução da suíte, serão aplicadas em seguida:
 - Rota `/financeiro/transferencias` registrada; invariante Sidebar↔rotas coberto por `app/routes.test.ts`.
 - `throw new Response` → `return data(..., { status: 422 })` em membros.novo e membros.$id.tipo.
 - `app/lib/error-messages.ts` com allowlist de códigos Prisma; `ErrorBoundary` nas 4 rotas tocadas.
+
+## Fase 13 — Endurecimento de autenticação (concluída)
+- Rate limit ligado na rota real de login; o único `checkRateLimit` do projeto
+  vivia em `app/api/auth/login.ts`, que não está registrado em `app/routes.ts`.
+- Campo `clientIP` e hook `useClientIP` removidos (chave de limite escolhida
+  pelo cliente + IP de todo visitante indo para `api.ipify.org`).
+- `logout.tsx`: GET deixou de encerrar sessão.
+- `AuditLog` com `onDelete: SetNull` + migração `20261220234500`.
+- CRÍTICO: `/recuperar-senha` trocava a senha de qualquer conta com um POST.
+  Autosserviço removido (decisão do usuário, opção a); redefinição passou a ser
+  o fluxo de convite, já autenticado e tokenizado.
