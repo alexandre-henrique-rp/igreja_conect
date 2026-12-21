@@ -1,6 +1,11 @@
 import { prisma } from "~/db/prisma.server";
 import { todayAsCalendarDate } from "./schemas/calendar-date";
-import { assertCanSeeEstoque, assertCanManageEstoque } from "./rbac.server";
+import {
+  assertCanSeeEstoque,
+  assertCanManageEstoque,
+  assertCanAprovarRequisicao,
+  assertNaoAutoaprovacao,
+} from "./rbac.server";
 import { logAction } from "./audit.server";
 import {
   RequisicaoCompraCreateSchema,
@@ -156,9 +161,24 @@ export async function aprovarRequisicao(
   input: unknown,
   user: SessionUser,
 ): Promise<{ success: true }> {
-  assertCanManageEstoque(user);
+  // Aprovação não é almoxarifado: `assertCanManageEstoque` aceita SECRETARIO,
+  // que pela matriz apenas solicita, e barra FINANCEIRO, que aprova.
+  assertCanAprovarRequisicao(user);
 
   const parsed = AprovarRequisicaoSchema.parse(input);
+
+  // Segregação mínima: quem pede não autoriza. A checagem precisa do autor da
+  // requisição, então acontece antes da transição. Ler e depois gravar é seguro
+  // aqui porque a identidade do solicitante não muda; a corrida de status
+  // continua protegida pelo `status` no `where` do `updateMany`.
+  const alvo = await prisma.requisicaoCompra.findUnique({
+    where: { id: parsed.id },
+    select: { solicitadoPorId: true },
+  });
+  if (!alvo) {
+    throw new Response("Requisição não encontrada.", { status: 404 });
+  }
+  assertNaoAutoaprovacao(user, alvo.solicitadoPorId);
 
   const { count } = await prisma.requisicaoCompra.updateMany({
     where: { id: parsed.id, status: "SOLICITADA" },
@@ -198,7 +218,9 @@ export async function rejeitarRequisicao(
   input: unknown,
   user: SessionUser,
 ): Promise<{ success: true }> {
-  assertCanManageEstoque(user);
+  // Aprovação não é almoxarifado: `assertCanManageEstoque` aceita SECRETARIO,
+  // que pela matriz apenas solicita, e barra FINANCEIRO, que aprova.
+  assertCanAprovarRequisicao(user);
 
   const parsed = RejeitarRequisicaoSchema.parse(input);
 
@@ -239,7 +261,9 @@ export async function comprarRequisicao(
   input: unknown,
   user: SessionUser,
 ): Promise<{ success: true }> {
-  assertCanManageEstoque(user);
+  // Aprovação não é almoxarifado: `assertCanManageEstoque` aceita SECRETARIO,
+  // que pela matriz apenas solicita, e barra FINANCEIRO, que aprova.
+  assertCanAprovarRequisicao(user);
 
   const parsed = ComprarRequisicaoSchema.parse(input);
 

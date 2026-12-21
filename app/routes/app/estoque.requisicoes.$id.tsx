@@ -1,7 +1,11 @@
 import { data, Link } from "react-router";
 import { listarCaixasParaSelect } from "~/lib/caixas.server";
 import { formatBRLFromCents, parseBRLToCents } from "~/lib/money-format";
-import { assertCanManageEstoque, assertCanSeeEstoque } from "~/lib/rbac.server";
+import {
+  APROVAR_REQUISICAO_CARGOS,
+  assertCanAprovarRequisicao,
+  assertCanSeeEstoque,
+} from "~/lib/rbac.server";
 import {
   aprovarRequisicao,
   comprarRequisicao,
@@ -23,12 +27,19 @@ export async function loader({ params, context }: Route.LoaderArgs) {
   const req = await obterRequisicao(params.id, user);
   if (!req) throw new Response("Requisição não encontrada.", { status: 404 });
 
+  // Camada 1. A lista anterior era a de almoxarifado: incluía SECRETARIO, que
+  // pela matriz apenas solicita, e omitia FINANCEIRO, que aprova.
   const podeGerenciar =
-    !!user.cargo && ["ADMIN", "PASTOR", "SECRETARIO"].includes(user.cargo);
+    !!user.cargo &&
+    (APROVAR_REQUISICAO_CARGOS as readonly string[]).includes(user.cargo);
+
+  // Quem pede não autoriza: esconde o botão de aprovar da própria requisição,
+  // em vez de deixar o usuário clicar e levar 403 do service.
+  const ehSolicitante = req.solicitadoPor.id === user.id;
 
   const caixas = podeGerenciar ? await listarCaixasParaSelect(user) : [];
 
-  return { req, podeGerenciar, caixas };
+  return { req, podeGerenciar, ehSolicitante, caixas };
 }
 
 export async function action({ request, params, context }: Route.ActionArgs) {
@@ -40,7 +51,7 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 
   try {
     if (intent === "aprovar") {
-      assertCanManageEstoque(user);
+      assertCanAprovarRequisicao(user);
       await aprovarRequisicao(
         {
           id: params.id,
@@ -52,7 +63,7 @@ export async function action({ request, params, context }: Route.ActionArgs) {
     }
 
     if (intent === "rejeitar") {
-      assertCanManageEstoque(user);
+      assertCanAprovarRequisicao(user);
       const observacao = String(formData.get("observacao") ?? "");
       if (observacao.length < 5) {
         return data(
@@ -68,7 +79,7 @@ export async function action({ request, params, context }: Route.ActionArgs) {
     }
 
     if (intent === "comprar") {
-      assertCanManageEstoque(user);
+      assertCanAprovarRequisicao(user);
       const valorDisplay = String(formData.get("valorDisplay") ?? "");
       const valorCentavos = parseBRLToCents(valorDisplay);
       if (!valorCentavos || valorCentavos <= 0) {
@@ -126,7 +137,7 @@ export default function DetalheRequisicao({
   loaderData,
   actionData,
 }: Route.ComponentProps) {
-  const { req, podeGerenciar, caixas } = loaderData;
+  const { req, podeGerenciar, ehSolicitante, caixas } = loaderData;
   const result = actionData as
     | { success?: boolean; message?: string; error?: string }
     | undefined;
@@ -284,7 +295,7 @@ export default function DetalheRequisicao({
         )}
       </div>
 
-      {podeGerenciar && req.status === "SOLICITADA" && (
+      {podeGerenciar && !ehSolicitante && req.status === "SOLICITADA" && (
         <div className="bg-surface rounded-xl border border-border p-6 space-y-4">
           <h3 className="font-semibold text-fg">Aprovar ou Rejeitar</h3>
           <div className="flex items-center gap-3">

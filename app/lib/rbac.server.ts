@@ -329,6 +329,61 @@ export function assertCanManageEstoque(user: SessionUser): void {
   }
 }
 
+/** Cargos que podem aprovar, rejeitar e executar requisições de compra. */
+export const APROVAR_REQUISICAO_CARGOS = ["ADMIN", "PASTOR", "FINANCEIRO"] as const;
+
+/**
+ * Lança `Response(403)` se o usuário não pode decidir sobre requisições de compra.
+ *
+ * **Por que não reutiliza `assertCanManageEstoque` (Fase 8):** aquele helper
+ * aceita ADMIN, PASTOR e SECRETARIO, que é o perfil de *almoxarifado*. Usá-lo na
+ * aprovação deixava o SECRETARIO — que pela matriz apenas **solicita** —
+ * aprovar e executar a própria compra, e ao mesmo tempo barrava o FINANCEIRO,
+ * que a matriz habilita a aprovar.
+ *
+ * @param {SessionUser} user - Usuário autenticado com `cargo`.
+ * @throws {Response} 403 se o cargo não está em `APROVAR_REQUISICAO_CARGOS`.
+ */
+export function assertCanAprovarRequisicao(user: SessionUser): void {
+  if (
+    !user.cargo ||
+    !(APROVAR_REQUISICAO_CARGOS as readonly string[]).includes(user.cargo)
+  ) {
+    throw new Response(
+      "Apenas Admin, Pastor ou Financeiro podem decidir sobre requisições de compra.",
+      { status: 403 },
+    );
+  }
+}
+
+/**
+ * Lança `Response(403)` se o usuário tenta aprovar a própria solicitação.
+ *
+ * Segregação mínima de funções: quem pede não autoriza. Sem isso, uma mesma
+ * pessoa solicitava a compra, aprovava e registrava o pagamento saindo do caixa,
+ * sem nenhuma segunda pessoa no caminho — o cenário clássico de desvio em
+ * organização que lida com doação.
+ *
+ * Aplica-se **apenas à aprovação**. Executar a compra de uma requisição que a
+ * própria pessoa pediu continua permitido, desde que outra pessoa tenha
+ * aprovado (ver RN-EST-06 e a decisão registrada em `task_plan.md`).
+ *
+ * @param {SessionUser} user - Quem está aprovando.
+ * @param {string} solicitadoPorId - Autor da requisição.
+ * @throws {Response} 403 se forem a mesma pessoa.
+ */
+export function assertNaoAutoaprovacao(
+  user: SessionUser,
+  solicitadoPorId: string,
+): void {
+  if (user.id === solicitadoPorId) {
+    throw new Response(
+      "Você não pode aprovar uma requisição que você mesmo solicitou. Peça a outro aprovador.",
+      { status: 403 },
+    );
+  }
+}
+
 /**
  * Lança Response(403) se o usuário não pode registrar movimentações de consumo.
  *

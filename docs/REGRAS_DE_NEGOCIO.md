@@ -177,8 +177,19 @@ Status do item muda para `BAIXADO_PERDA` (estado terminal).
 Bens em falta disparam fluxo de `RequisicaoCompra`:
 
 * Status: `SOLICITADA → APROVADA → COMPRADA` (ou `REJEITADA`).
-* `solicitadoPor`, `aprovadoPor`, `compradoPor` são `Membro` distintos (trilha de auditoria).
+* `solicitadoPor`, `aprovadoPor`, `compradoPor` compõem a trilha de auditoria.
 * Quando `COMPRADA`, vínculo opcional com `Lancamento` (categoria `COMPRA_ESTOQUE`) para integrar ao fluxo financeiro.
+
+#### Quem decide sobre a requisição
+
+* **Aprovar, rejeitar e executar a compra:** `ADMIN`, `PASTOR` e `FINANCEIRO` (`APROVAR_REQUISICAO_CARGOS`). O `SECRETARIO` **apenas solicita**.
+* Não confundir com `assertCanManageEstoque`, que é o perfil de **almoxarifado** (`ADMIN`, `PASTOR`, `SECRETARIO`). Usar aquele helper aqui deixava o `SECRETARIO` aprovar e executar a própria compra, e barrava o `FINANCEIRO`.
+
+#### Segregação de funções
+
+* **Quem solicita não aprova.** `assertNaoAutoaprovacao` bloqueia a aprovação da própria requisição, inclusive para `ADMIN`.
+* **Executar a compra do que você mesmo pediu é permitido**, desde que outra pessoa tenha aprovado. A separação crítica é a da autorização; exigir três pessoas distintas travaria o fluxo em igrejas com poucos cargos.
+* A UI esconde o bloco de aprovação do próprio solicitante, mas a defesa é do service: o POST pode ser forjado.
 
 ### RN-EST-07 — Trava de Quantidade em Movimentação
 
