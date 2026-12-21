@@ -4,10 +4,10 @@
 Corrigir os bugs da auditoria do Igreja Conect (RR7 + Prisma + SQLite), em ordem de severidade e depois os itens de frontend/CSS, com cada fase entregando um incremento funcional e testável, escrevendo o teste que falha antes da correção (TDD).
 
 ## Next Step
-Fase 11: concorrência e transações. Envolver contagem e update de discipulado em `$transaction` (limite de 12 furável), passar `tx` para `assertSaldoSuficiente` em `transferencias.server.ts:93`, usar `decrement` com checagem em `requisicaoCompra.server.ts:325`, comparar hash do payload na idempotência e tratar P2002, e fazer `usarConvite` usar `updateMany` com `usedAt: null`.
+Fase 12: roteamento e tratamento de erro. Registrar `/financeiro/transferencias` em `app/routes.ts` (a rota tem loader mas não está registrada e a Sidebar aponta para ela), trocar `throw new Response(422)` por `return data(..., {status: 422})` em `membros.novo.tsx` e `membros.$id.tipo.tsx`, e mapear códigos Prisma para mensagens de domínio em vez de exibir `error.message` cru.
 
 ## Current Phase
-Phase 11
+Phase 12
 
 ## Phases
 
@@ -159,14 +159,18 @@ Phase 11
 
 
 ### Phase 11: Concorrência e transações (A10, M3, M4, M5, M11)
-- [ ] Envolver contagem e atualização de discipulado em `$transaction`
-- [ ] Passar `tx` para `assertSaldoSuficiente` em `transferencias.server.ts` ~93
-- [ ] Usar decrement com checagem em `requisicaoCompra.server.ts` ~325
-- [ ] Idempotência compara hash do payload e trata P2002
-- [ ] `usarConvite` usa `updateMany` com `usedAt: null` e verifica o `count`
-- [ ] Testes com chamadas paralelas
-- [ ] Demo: corrida não ultrapassa limite nem gasta duas vezes
-- **Status:** pending
+- [x] Contagem do limite de 12 movida para dentro da `$transaction` que grava
+- [x] `assertSaldoSuficiente` aceita `client` opcional; transferência passa o `tx`
+- [x] `requisicaoCompra` usa `decrement` e reusa o helper em vez de reimplementar a regra
+- [x] Idempotência compara origem, destino e valor; payload diferente dá 409
+- [x] `usarConvite` usa `updateMany` com `usedAt: null` e prazo válido, checando o `count`
+- [x] ACHADO GRAVE: compra de item novo (`itemEstoqueId` nulo) não gerava lançamento nem debitava caixa
+- [x] ACHADO: transição de status rodava fora da transação dos efeitos, deixando COMPRADA sem efeito
+- [x] Ganho colateral: validação de caixa arquivado passou a valer na compra de requisição
+- [x] Testes: 6 de convite + 1 de limite + 3 de idempotência + 6 de compra
+- [x] RESSALVA: SQLite serializa escritas, então os testes verificam a condição no `WHERE` e o efeito único, não paralelismo real. O `P2002` não se manifesta por isso.
+- [x] Demo: `npm test` verde — 120 arquivos, 1315 testes
+- **Status:** complete
 
 
 ### Phase 12: Roteamento e tratamento de erro (M2, M3, B1)

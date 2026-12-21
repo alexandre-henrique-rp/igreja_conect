@@ -952,3 +952,68 @@ desconfiar do teste, não só do código.
 
 Depois de `normalizeQ` ("lowercase resolve case") e de `travarSaida()`
 (inexistente), agora `rate-limit.server.ts` ("raw IP nunca toca o log").
+
+---
+
+# Fase 11 — Concorrência e transações
+
+## Convite: não era só corrida, o token era reutilizável
+
+`usarConvite` selecionava apenas `id` e `membroId`, **sem olhar `usedAt` nem
+`expiresAt`**, e gravava incondicionalmente. A checagem vivia só em
+`validarConvite`, chamado antes pela action.
+
+Consequência maior que a corrida: um token **já consumido voltava a funcionar**
+se `usarConvite` fosse chamado direto, e um expirado também. Em convite de acesso
+administrativo, um link vazado seguia valendo depois de usado.
+
+Agora o consumo é `updateMany` condicional. A ordem importa: consome o token,
+depois grava a senha, na mesma transação — falha ao gravar desfaz o consumo.
+
+## Requisição de compra: o achado mais grave da fase
+
+Todo o bloco financeiro estava aninhado em `if (req?.itemEstoqueId)`.
+
+`itemEstoqueId` é nulo justamente quando a requisição é para **item ainda não
+cadastrado** — o caso comum de "precisamos comprar algo que não temos". Nesses
+casos a compra **não gerava lançamento e não debitava o caixa**: o dinheiro saía
+e o sistema não registrava.
+
+Repor estoque e registrar saída de dinheiro são efeitos independentes; cada um
+passou a ter a própria condição dentro da mesma transação.
+
+**Segundo problema na mesma função:** a transição de status rodava fora da
+transação dos efeitos. Saldo insuficiente deixava a requisição marcada como
+COMPRADA sem dinheiro ter saído nem estoque entrado — estado inconsistente e
+irreversível pela UI.
+
+**Terceiro:** o saldo era gravado como valor absoluto calculado a partir de uma
+leitura, perdendo qualquer escrita concorrente. Agora é `decrement`.
+
+**Ganho colateral:** reusar `assertSaldoSuficiente` trouxe a validação de caixa
+arquivado, que não existia nesta função.
+
+## Idempotência autorizava qualquer conteúdo
+
+O resultado em cache era devolvido sem comparar nada. Reusar a chave com outro
+valor, origem ou destino devolvia 200, e quem chamou acreditava que a **nova**
+transferência tinha acontecido. A chave identifica uma tentativa, não autoriza
+qualquer conteúdo.
+
+## Quinto caso de regra duplicada
+
+`requisicaoCompra` reimplementava a checagem de saldo que `assertSaldoSuficiente`
+já fazia — e, como de hábito, a cópia era pior: faltava a validação de caixa
+arquivado. Casos anteriores: escopo de membros (Fase 7), filtros de relatório
+(Fase 4), cargos de aprovação (Fase 8), lista de cargos na rota de requisição
+(Fase 8).
+
+## Ressalva sobre os testes de concorrência
+
+O SQLite serializa escritas, então `Promise.allSettled` **não reproduz corrida
+real de banco**. Os testes verificam a garantia observável — a condição está no
+`WHERE` do update e o efeito acontece uma vez só — não o paralelismo.
+
+Pelo mesmo motivo o `P2002` não se manifestou. A comparação de payload, que era
+a falha real, está coberta. Marcado nos comentários dos testes para não dar falsa
+confiança.
