@@ -30,6 +30,35 @@ export const TIPOS_LANCAMENTO = ["ENTRADA", "SAIDA"] as const;
 export const STATUS_LANCAMENTO = ["PAGO", "PENDENTE", "AGENDADO"] as const;
 
 /**
+ * Tipos de lançamento aceitos por categoria.
+ *
+ * `TRANSFERENCIA` aparece nos dois porque uma transferência gera um par: SAÍDA
+ * na origem e ENTRADA no destino. As demais são unidirecionais — dízimo não sai
+ * do caixa, e manutenção não entra.
+ */
+const TIPOS_POR_CATEGORIA: Record<
+  (typeof CATEGORIAS_LANCAMENTO)[number],
+  readonly (typeof TIPOS_LANCAMENTO)[number][]
+> = {
+  DIZIMO: ["ENTRADA"],
+  OFERTA: ["ENTRADA"],
+  CAMPANHA: ["ENTRADA"],
+  DESPESA_OPERACIONAL: ["SAIDA"],
+  COMPRA_ESTOQUE: ["SAIDA"],
+  MANUTENCAO: ["SAIDA"],
+  TRANSFERENCIA: ["ENTRADA", "SAIDA"],
+};
+
+/**
+ * Teto de valor em centavos.
+ *
+ * `Int` do Prisma é de 32 bits com sinal. Acima disto o banco estoura com erro
+ * não tratado em vez de devolver uma mensagem de validação.
+ * 2.147.483.647 centavos são R$ 21.474.836,47.
+ */
+export const VALOR_CENTAVOS_MAX = 2_147_483_647;
+
+/**
  * Schema de criação de Lançamento Financeiro.
  *
  * **RN-FIN-05:**
@@ -50,7 +79,11 @@ export const LancamentoCreateSchema = z
     valorCentavos: z
       .number()
       .int("Valor deve ser inteiro.")
-      .positive("Valor deve ser positivo."),
+      .positive("Valor deve ser positivo.")
+      .max(
+        VALOR_CENTAVOS_MAX,
+        "Valor acima do máximo suportado (R$ 21.474.836,47).",
+      ),
     caixaId: z.string().uuid("caixaId deve ser um UUID válido."),
     membroId: z
       .string()
@@ -85,6 +118,18 @@ export const LancamentoCreateSchema = z
         code: "custom",
         path: ["membroId"],
         message: "Apenas DÍZIMO pode ter membro vinculado.",
+      });
+    }
+    // Categoria precisa ser coerente com o tipo. Sem isto, uma SAÍDA podia ser
+    // classificada como DIZIMO, e `getDizimosByMembro` — que filtra categoria,
+    // não tipo — somava essa saída como contribuição no histórico de fidelidade
+    // do membro.
+    const tiposAceitos = TIPOS_POR_CATEGORIA[data.categoria];
+    if (tiposAceitos && !tiposAceitos.includes(data.tipo)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["categoria"],
+        message: `A categoria ${data.categoria} não se aplica a lançamento de ${data.tipo}.`,
       });
     }
   });

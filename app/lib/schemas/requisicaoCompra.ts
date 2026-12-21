@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { VALOR_CENTAVOS_MAX } from "./lancamentos";
 
 export const STATUS_REQUISICAO = [
   "SOLICITADA",
@@ -28,7 +29,12 @@ export const RejeitarRequisicaoSchema = z.object({
 
 export const ComprarRequisicaoSchema = z.object({
   id: z.string().uuid(),
-  valorCentavos: z.coerce.number().int().positive("O valor deve ser maior que zero."),
+  valorCentavos: z.coerce
+    .number()
+    .int()
+    .positive("O valor deve ser maior que zero.")
+    // Mesmo teto do lançamento: `Int` do Prisma é de 32 bits.
+    .max(VALOR_CENTAVOS_MAX, "Valor acima do máximo suportado (R$ 21.474.836,47)."),
   observacao: z.string().max(500).optional(),
   caixaId: z.string().uuid().optional(),
 });

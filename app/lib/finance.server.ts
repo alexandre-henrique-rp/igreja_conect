@@ -80,6 +80,10 @@ export async function getDizimosByMembro(
   const where: Record<string, unknown> = {
     membroId,
     categoria: "DIZIMO" as const,
+    // Filtra o tipo também: o schema agora impede DIZIMO em SAÍDA, mas
+    // registros gravados antes dessa trava existiriam no banco e seriam somados
+    // como contribuição no histórico de fidelidade do membro.
+    tipo: "ENTRADA" as const,
   };
   if (options?.dataInicio) {
     where.dataCompetencia = { ...((where.dataCompetencia as Record<string, unknown>) || {}), gte: options.dataInicio };

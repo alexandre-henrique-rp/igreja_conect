@@ -20,6 +20,7 @@
  * @see docs/REGRAS_DE_NEGOCIO.md (RN-FIN-02)
  */
 import { z } from "zod";
+import { VALOR_CENTAVOS_MAX } from "./lancamentos";
 import { calendarDate, todayAsCalendarDate } from "./calendar-date";
 
 /**
@@ -39,7 +40,13 @@ export const TransferenciaCreateSchema = z
   .object({
     origemId: z.string().uuid("origemId deve ser UUID valido."),
     destinoId: z.string().uuid("destinoId deve ser UUID valido."),
-    valorCentavos: z.number().int("valorCentavos deve ser inteiro.").positive("valorCentavos deve ser positivo."),
+    valorCentavos: z
+      .number()
+      .int("valorCentavos deve ser inteiro.")
+      .positive("valorCentavos deve ser positivo.")
+      // `Int` do Prisma é de 32 bits: sem teto, o banco estoura com erro não
+      // tratado em vez de devolver mensagem de validação.
+      .max(VALOR_CENTAVOS_MAX, "Valor acima do máximo suportado (R$ 21.474.836,47)."),
     descricao: z.string().min(0).max(200, "Descricao deve ter no maximo 200 caracteres.").optional(),
     data: calendarDate("Data da transferência inválida.").default(() =>
       todayAsCalendarDate(),

@@ -139,3 +139,26 @@ describe("transferencias — TransferenciaCreateSchema (T01)", () => {
     }
   });
 });
+
+describe("TransferenciaSchema — teto de valor", () => {
+  const base = {
+    origemId: "11111111-1111-4111-8111-111111111111",
+    destinoId: "22222222-2222-4222-8222-222222222222",
+  };
+
+  it("rejeita valor acima do limite do Int de 32 bits", () => {
+    const r = TransferenciaCreateSchema.safeParse({
+      ...base,
+      valorCentavos: 2_147_483_648,
+    });
+    expect(r.success).toBe(false);
+  });
+
+  it("aceita o valor máximo exato", () => {
+    const r = TransferenciaCreateSchema.safeParse({
+      ...base,
+      valorCentavos: 2_147_483_647,
+    });
+    expect(r.success).toBe(true);
+  });
+});

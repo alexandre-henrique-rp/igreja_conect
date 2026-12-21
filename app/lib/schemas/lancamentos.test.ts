@@ -162,3 +162,90 @@ describe("schemas/lancamentos — ExtratoFiltrosSchema (T06)", () => {
     if (r.success) expect(r.data.page).toBe(2);
   });
 });
+
+describe("LancamentoCreateSchema — categoria coerente com o tipo", () => {
+  const base = {
+    valorCentavos: 10_000,
+    caixaId: "11111111-1111-4111-8111-111111111111",
+    dataCompetencia: "2025-03-01",
+    status: "PAGO" as const,
+    descricao: "Teste",
+  };
+  const membroId = "22222222-2222-4222-8222-222222222222";
+
+  it("rejeita DIZIMO em lançamento de SAÍDA", () => {
+    // Sem esta trava, `getDizimosByMembro` contava a saída como contribuição no
+    // histórico de fidelidade do membro: ele filtra categoria, não tipo.
+    const r = LancamentoCreateSchema.safeParse({
+      ...base,
+      tipo: "SAIDA",
+      categoria: "DIZIMO",
+      membroId,
+    });
+    expect(r.success).toBe(false);
+  });
+
+  it("rejeita OFERTA e CAMPANHA em SAÍDA", () => {
+    for (const categoria of ["OFERTA", "CAMPANHA"] as const) {
+      const r = LancamentoCreateSchema.safeParse({ ...base, tipo: "SAIDA", categoria });
+      expect(r.success, `${categoria} deveria ser rejeitada em SAIDA`).toBe(false);
+    }
+  });
+
+  it("rejeita categoria de despesa em ENTRADA", () => {
+    for (const categoria of ["DESPESA_OPERACIONAL", "COMPRA_ESTOQUE", "MANUTENCAO"] as const) {
+      const r = LancamentoCreateSchema.safeParse({ ...base, tipo: "ENTRADA", categoria });
+      expect(r.success, `${categoria} deveria ser rejeitada em ENTRADA`).toBe(false);
+    }
+  });
+
+  it("aceita as categorias de entrada em ENTRADA", () => {
+    expect(
+      LancamentoCreateSchema.safeParse({ ...base, tipo: "ENTRADA", categoria: "DIZIMO", membroId })
+        .success,
+    ).toBe(true);
+    expect(
+      LancamentoCreateSchema.safeParse({ ...base, tipo: "ENTRADA", categoria: "OFERTA" }).success,
+    ).toBe(true);
+  });
+
+  it("aceita as categorias de despesa em SAÍDA", () => {
+    for (const categoria of ["DESPESA_OPERACIONAL", "COMPRA_ESTOQUE", "MANUTENCAO"] as const) {
+      expect(
+        LancamentoCreateSchema.safeParse({ ...base, tipo: "SAIDA", categoria }).success,
+        `${categoria} deveria ser aceita em SAIDA`,
+      ).toBe(true);
+    }
+  });
+
+  it("aceita TRANSFERENCIA nos dois tipos", () => {
+    // Uma transferência gera um par: SAIDA na origem e ENTRADA no destino.
+    for (const tipo of ["ENTRADA", "SAIDA"] as const) {
+      expect(
+        LancamentoCreateSchema.safeParse({ ...base, tipo, categoria: "TRANSFERENCIA" }).success,
+      ).toBe(true);
+    }
+  });
+});
+
+describe("LancamentoCreateSchema — teto de valor", () => {
+  const base = {
+    tipo: "ENTRADA" as const,
+    categoria: "OFERTA" as const,
+    caixaId: "11111111-1111-4111-8111-111111111111",
+    dataCompetencia: "2025-03-01",
+    status: "PAGO" as const,
+  };
+
+  it("rejeita valor acima do limite do Int de 32 bits", () => {
+    // `Int` do Prisma é de 32 bits: acima de 2.147.483.647 o banco estoura com
+    // erro não tratado em vez de uma mensagem de validação.
+    const r = LancamentoCreateSchema.safeParse({ ...base, valorCentavos: 2_147_483_648 });
+    expect(r.success).toBe(false);
+  });
+
+  it("aceita o valor máximo exato", () => {
+    const r = LancamentoCreateSchema.safeParse({ ...base, valorCentavos: 2_147_483_647 });
+    expect(r.success).toBe(true);
+  });
+});
