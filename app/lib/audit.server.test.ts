@@ -18,7 +18,10 @@ describe("audit.server — safeLog", () => {
     expect(ALLOWED_FIELDS.has("resource")).toBe(true);
     expect(ALLOWED_FIELDS.has("result")).toBe(true);
     expect(ALLOWED_FIELDS.has("timestamp")).toBe(true);
-    expect(ALLOWED_FIELDS.has("ip")).toBe(true);
+    // "ip" saiu da allowlist de propósito: o IP bruto é dado pessoal e a
+    // GUIDELINES §7 exige que só o hash seja gravado. A asserção anterior
+    // exigia `has("ip") === true` e sustentava o vazamento.
+    expect(ALLOWED_FIELDS.has("ipHash")).toBe(true);
   });
 
   it("ALLOWED_FIELDS NÃO contém campos sensíveis", () => {
@@ -46,5 +49,41 @@ describe("audit.server — safeLog", () => {
     const arg = logSpy.mock.calls[0][0] as string;
     const parsed = JSON.parse(arg);
     expect(parsed.audit).toEqual({});
+  });
+});
+
+describe("audit.server — IP nunca em claro (LGPD)", () => {
+  it("safeLog não imprime o campo ip", () => {
+    // `ALLOWED_FIELDS` continha "ip", então o IP bruto ia para o console em
+    // texto puro, contra a GUIDELINES §7. O comentário de
+    // `rate-limit.server.ts:43` afirmava que "raw IP nunca toca o log", o que
+    // era falso justamente por causa dessa allowlist.
+    const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+    safeLog({
+      userId: "u1",
+      action: "login",
+      result: "ok",
+      timestamp: 1,
+      ip: "203.0.113.7",
+    });
+    const saida = spy.mock.calls.map((c) => String(c[0])).join("\n");
+    spy.mockRestore();
+
+    expect(saida).not.toContain("203.0.113.7");
+    expect(saida).toContain("login");
+  });
+
+  it("safeLog permite ipHash, que é o substituto correlacionável", () => {
+    const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+    safeLog({ action: "login", ipHash: "abc123" });
+    const saida = spy.mock.calls.map((c) => String(c[0])).join("\n");
+    spy.mockRestore();
+
+    expect(saida).toContain("abc123");
+  });
+
+  it("ip não está na allowlist e ipHash está", () => {
+    expect(ALLOWED_FIELDS.has("ip")).toBe(false);
+    expect(ALLOWED_FIELDS.has("ipHash")).toBe(true);
   });
 });

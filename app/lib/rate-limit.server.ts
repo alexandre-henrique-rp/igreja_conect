@@ -40,7 +40,8 @@ export function resetRateLimit(): void {
  * ignorado — `buckets.delete` é idempotente e aceitar lixo só polui o log.
  *
  * **Audit (LGPD art. 46):** quando `user` é fornecido, persiste evento
- * `ratelimit.unblock` com `ipHash` SHA-256 (raw IP nunca toca o log).
+ * `ratelimit.unblock` com `ipHash` HMAC-SHA256 (raw IP não entra na allowlist
+ * de `safeLog`, então não chega ao log).
  *
  * @param {string} ip - IP bruto do request (validado por regex).
  * @param {SessionUser} [user] - Admin que executou o unblock (opcional

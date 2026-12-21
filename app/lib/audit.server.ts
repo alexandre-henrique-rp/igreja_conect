@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { prisma } from "~/db/prisma.server";
 
 /**
@@ -17,7 +17,11 @@ export const ALLOWED_FIELDS = new Set([
   "resource",
   "result",
   "timestamp",
-  "ip",
+  // `ip` NÃO entra aqui: o IP bruto é dado pessoal (LGPD) e a GUIDELINES §7
+  // exige que só o hash seja gravado. Enquanto "ip" esteve na allowlist, o
+  // endereço ia para o console em texto puro, apesar de `rate-limit.server.ts`
+  // afirmar no comentário que "raw IP nunca toca o log".
+  "ipHash",
 ]);
 
 /**
@@ -39,12 +43,40 @@ export function safeLog(event: Record<string, unknown>): void {
 }
 
 /**
- * Hasheia um IP com SHA-256 para conformidade LGPD (art. 46).
- * Retorna null se o IP for "unknown" ou vazio.
+ * Deriva o segredo usado no HMAC do IP.
+ *
+ * Reaproveita `SESSION_SECRET` com um rótulo de separação de domínio, para que
+ * o mesmo segredo em dois usos não produza valores intercambiáveis.
+ */
+function segredoDoIp(): string {
+  const base = process.env.SESSION_SECRET;
+  if (!base) {
+    // Em produção a ausência é erro de configuração; `session.server.ts` já
+    // valida isso no boot. Aqui o fallback evita derrubar o log de auditoria
+    // em ambiente de teste.
+    return "ip-hash-sem-segredo-apenas-testes";
+  }
+  return `${base}:ip-hash`;
+}
+
+/**
+ * Hasheia um IP para conformidade LGPD (art. 46).
+ *
+ * Usa **HMAC-SHA256 com segredo**, não SHA-256 puro. IPv4 tem apenas 2³²
+ * endereços possíveis: um SHA-256 sem chave é revertido por força bruta em
+ * minutos, o que torna o "hash" um pseudônimo frágil — e, para a LGPD, dado
+ * reidentificável continua sendo dado pessoal. Com HMAC, reverter exige também
+ * o segredo.
+ *
+ * Retorna `null` se o IP for "unknown" ou vazio.
+ *
+ * **Compatibilidade:** valores gravados antes desta mudança foram produzidos com
+ * SHA-256 puro e não são comparáveis com os novos. Nenhum código compara
+ * `ipHash` entre registros, então o impacto é só de correlação histórica.
  */
 function hashIP(ip: string | undefined | null): string | null {
   if (!ip || ip === "unknown") return null;
-  return createHash("sha256").update(ip).digest("hex");
+  return createHmac("sha256", segredoDoIp()).update(ip).digest("hex");
 }
 
 /**
@@ -77,7 +109,11 @@ export async function logAction(event: {
   safeLog({
     userId: event.actorId,
     action: event.event,
-    ip: event.ip,
+    // Passa o hash, não o IP bruto. O bruto seria filtrado pela allowlist de
+    // qualquer forma, mas enviá-lo mantinha o dado pessoal circulando sem
+    // necessidade — e bastava alguém reintroduzir "ip" na allowlist para o
+    // vazamento voltar.
+    ipHash,
     timestamp: Date.now(),
   });
 

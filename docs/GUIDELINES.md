@@ -280,7 +280,10 @@ Toda decisão de acesso passa por 3 camadas obrigatórias:
 
 - **Senha:** bcryptjs (salt rounds ≥ 10), nunca plain-text em log/disco.
 - **Sessão:** cookie `__session` httpOnly, sameSite=lax, secure em prod, **sliding 7d / absoluto 30d**.
-- **IP em log:** SHA-256 antes de gravar em `AuditLog.ipHash` (helper em `app/lib/audit.server.ts`).
+- **IP em log:** **HMAC-SHA256 com segredo** antes de gravar em `AuditLog.ipHash` (helper em `app/lib/audit.server.ts`).
+  O IP bruto **não** entra na allowlist de `safeLog` e nunca é impresso.
+  SHA-256 puro não serve: IPv4 tem 2³² endereços, então o hash sem chave é revertido por força bruta
+  e, para a LGPD, dado reidentificável continua sendo dado pessoal.
 - **PII em log:** proibido. Use `safeLog({ userId, event, resourceId })`, nunca `safeLog({ email, telefone, cpf })`.
 - **Soft-delete LGPD:** `Upload.deletedAt` (art. 18, VI). Hard-delete via job agendado em `retentionUntil`.
 - **Dízimos** (RN-MEM-03): restritos a `ADMIN`, `PASTOR`, `FINANCEIRO`. UI esconde a aba + loader bloqueia + service revalida.
