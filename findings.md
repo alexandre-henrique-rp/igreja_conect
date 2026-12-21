@@ -1145,3 +1145,28 @@ o mesmo sem intenção. O loader agora só redireciona; quem encerra sessão é 
 
 Item do plano já resolvido na Fase 10 (`audit.server.ts` usa `createHmac` com
 `SESSION_SECRET` e rótulo de separação de domínio). Nada a fazer.
+
+## Os endpoints órfãos foram removidos
+
+`app/api/auth/login.ts` e `app/api/auth/logout.ts` (mais seus testes) saíram do
+repositório. Ambos tinham testes passando, o que dava a impressão de que o login
+da aplicação tinha rate limit — não tinha.
+
+`docs/architecture/ARCH.md:1652` registra que `index("app/api/auth/login.ts")`
+foi removido de `routes.ts` ainda na S01. Ou seja, os arquivos ficaram órfãos de
+propósito e nunca foram apagados, e os testes continuaram verdes por mais de uma
+dezena de sprints cobrindo código que não rodava. O diretório `app/api/` deixou
+de existir; os endpoints vivos estão em `app/routes/api/*`.
+
+### Cadeia de código morto que isso expõe (pendente de decisão)
+
+Com o endpoint fora, ficam sem nenhum consumidor:
+
+- `app/lib/validators/auth.ts` (8 testes) — era importado só por ele.
+- `app/lib/validators/common.ts` (17 testes) — nenhum importador nunca.
+- `app/lib/schemas/index.ts` — barril que reexporta os dois e que **ninguém
+  importa** (nenhum `from "~/lib/schemas"` no projeto).
+
+Não removi: o usuário autorizou retirar os endpoints, não a cadeia inteira. Os 25
+testes desses módulos passam e cobrem validadores corretos — o problema é que
+nada os usa.

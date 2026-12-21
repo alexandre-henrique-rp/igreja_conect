@@ -18,5 +18,4 @@ Diretório da aplicação RR7 (framework mode): entry points (`root.tsx`), confi
 - [routes/](file:///home/kingdev/Documentos/igreja_conect/app/routes/) — Páginas e layouts (ver `routes/AGENTS.md`).
 - [lib/](file:///home/kingdev/Documentos/igreja_conect/app/lib/) — Services server-only, utils, schemas Zod, hooks (ver `lib/AGENTS.md`).
 - [components/](file:///home/kingdev/Documentos/igreja_conect/app/components/) — UI primitivos e compostos (~80 componentes).
-- [api/auth/](file:///home/kingdev/Documentos/igreja_conect/app/api/auth/) — Endpoints não-RR7.
 - [welcome/](file:///home/kingdev/Documentos/igreja_conect/app/welcome/) — Boilerplate RR (rota legada `/home`).

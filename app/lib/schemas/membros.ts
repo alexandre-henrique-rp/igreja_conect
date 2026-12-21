@@ -1,10 +1,10 @@
 /**
  * Schemas Zod para o domínio de Membros (S02-T01).
  *
- * **Diferença vs `app/lib/validators/auth.ts`:** aquele serve a API
- * `/api/auth/login` (JSON). Este serve formulários HTML (`<Form method=post>`)
- * — usa `z.coerce.date` para converter string de `<input type=date>` em
- * `Date`, e `.strict()` para impedir campos não documentados (gate LGPD).
+ * **Diferença vs `app/lib/validators/auth.ts`:** aquele validava payload JSON.
+ * Este serve formulários HTML (`<Form method=post>`) — usa `z.coerce.date` para
+ * converter string de `<input type=date>` em `Date`, e `.strict()` para impedir
+ * campos não documentados (gate LGPD).
  *
  * **RN-MEM-02 (LGPD):** NUNCA aceitar `cpf`, `rg`, `cnpj`, ou qualquer
  * outro dado fiscal. Bloqueio via `.strict()` garante que mesmo um POST

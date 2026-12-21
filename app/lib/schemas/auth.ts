@@ -1,9 +1,11 @@
 /**
  * Schemas Zod para o formulário de login (S01-T02).
  *
- * Diferem de `app/lib/validators/auth.ts` (que serve a API `/api/auth/login`
- * via JSON). Aqui o input vem de um `<form>` HTML — `manterConectado` é uma
- * string de checkbox que precisa ser coagida para boolean.
+ * Diferem de `app/lib/validators/auth.ts`, que validava payload JSON do
+ * endpoint `/api/auth/login` — removido na Fase 13 por nunca ter sido
+ * registrado em `app/routes.ts`. Aqui o input vem de um `<form>` HTML:
+ * `manterConectado` é uma string de checkbox que precisa ser coagida para
+ * boolean.
  */
 import { z } from "zod";
 
@@ -42,7 +44,7 @@ export const LoginSchema = z.object({
 /**
  * Tipo inferido do LoginSchema (exportado para uso em action/loader).
  * Renomeado para `LoginFormInput` para não colidir com `LoginInput` do
- * `validators/auth.ts` (usado pela API JSON `/api/auth/login`).
+ * `validators/auth.ts`.
  */
 export type LoginFormInput = z.infer<typeof LoginSchema>;
 

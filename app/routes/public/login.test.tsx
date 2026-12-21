@@ -171,9 +171,10 @@ describe("login — action", () => {
  * Rate limit do /login (Fase 13).
  *
  * Até aqui a rota real não tinha nenhum: o único `checkRateLimit` do projeto
- * estava em `app/api/auth/login.ts`, que **não está registrado em
- * `app/routes.ts`** e portanto nunca executa. A tela de admin que lista IPs
- * bloqueados (`membros.$id.tsx`) lia buckets que ninguém preenchia.
+ * estava em `app/api/auth/login.ts`, que nunca foi registrado em `app/routes.ts`
+ * e portanto nunca executou. A tela de admin que lista IPs bloqueados
+ * (`membros.$id.tsx`) lia buckets que ninguém preenchia. Aquele endpoint foi
+ * removido; este teste é o que guarda o limite agora.
  */
 function makeLoginRequest(
   fields: Record<string, string>,
