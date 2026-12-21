@@ -167,25 +167,36 @@ export async function assignDisciple(
     );
   }
 
-  // Regra 3: limite de 12 — conta discípulos ATUAIS do alvo
-  // Não conta o próprio discipuloId se ele JÁ era filho (re-atribuição),
-  // pois a operação substitui o pai, não adiciona.
-  const currentCount = await prisma.membro.count({
-    where: {
-      discipuladorId,
-      NOT: { id: discipuloId },
-    },
-  });
-  if (currentCount >= MAX_DISCIPULOS) {
-    throw new BusinessRuleError(
-      `Discipulador já possui ${MAX_DISCIPULOS} discípulos. Limite atingido.`
-    );
-  }
+  // Regra 3: limite de 12 (RN-MEM-04).
+  //
+  // A contagem e a gravação precisam ficar na **mesma transação**: antes eram
+  // duas operações soltas, então duas atribuições simultâneas ao mesmo
+  // discipulador com 11 discípulos passavam as duas pela checagem e o total
+  // chegava a 13.
+  //
+  // A re-contagem acontece dentro da transação, não fora, para que o valor lido
+  // seja o mesmo sobre o qual a escrita se apoia.
+  return prisma.$transaction(async (tx) => {
+    // Não conta o próprio `discipuloId` se ele JÁ era filho (re-atribuição),
+    // pois a operação substitui o pai em vez de adicionar.
+    const currentCount = await tx.membro.count({
+      where: {
+        discipuladorId,
+        NOT: { id: discipuloId },
+      },
+    });
 
-  return prisma.membro.update({
-    where: { id: discipuloId },
-    data: { discipuladorId },
-    select: MEMBRO_SAFE_SELECT,
+    if (currentCount >= MAX_DISCIPULOS) {
+      throw new BusinessRuleError(
+        `Discipulador já possui ${MAX_DISCIPULOS} discípulos. Limite atingido.`
+      );
+    }
+
+    return tx.membro.update({
+      where: { id: discipuloId },
+      data: { discipuladorId },
+      select: MEMBRO_SAFE_SELECT,
+    });
   });
 }
 

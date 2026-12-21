@@ -126,3 +126,33 @@ describe("unassignDisciple — escopo por discipulador", () => {
     expect(r.discipuladorId).toBeNull();
   });
 });
+
+describe("assignDisciple — limite de 12 sob concorrência (RN-MEM-04)", () => {
+  it("12 atribuições em paralelo não ultrapassam o limite", async () => {
+    // A contagem e a gravação ficavam fora de transação, então duas chamadas
+    // simultâneas liam o mesmo total e ambas passavam. O SQLite serializa
+    // escritas, logo isto não reproduz corrida real de banco; o que o teste
+    // garante é que a contagem passou a ser feita **dentro** da transação que
+    // grava, e não antes dela.
+    const disc = await makeMembro({ nome: "Discipulador", isDiscipulador: true });
+    const admin = await makeMembro({ nome: "Admin", cargo: "ADMIN" });
+    const user = comoUsuario(admin.id, "ADMIN");
+
+    const alunos = [];
+    for (let i = 0; i < 15; i++) {
+      alunos.push(await makeMembro({ nome: `Aluno ${String(i).padStart(2, "0")}` }));
+    }
+
+    const resultados = await Promise.allSettled(
+      alunos.map((a) => assignDisciple(disc.id, a.id, user)),
+    );
+
+    const vinculados = await prismaTest.membro.count({
+      where: { discipuladorId: disc.id },
+    });
+    expect(vinculados).toBeLessThanOrEqual(12);
+
+    const sucessos = resultados.filter((r) => r.status === "fulfilled").length;
+    expect(sucessos).toBe(vinculados);
+  });
+});
