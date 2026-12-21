@@ -1,4 +1,5 @@
 import type { Route } from "./+types/estoque.$id.baixa";
+import { DocumentoUpload } from "~/components/DocumentoUpload";
 import { Form, Link, useActionData, useNavigation, redirect } from "react-router";
 import { userContext } from "~/lib/user-context";
 import { assertCanBaixarPerda } from "~/lib/rbac.server";
@@ -29,7 +30,12 @@ export async function action({ params, request, context }: Route.ActionArgs) {
   const formData = await request.formData();
   const raw = Object.fromEntries(formData) as Record<string, string>;
 
-  const parsed = BaixaPerdaSchema.safeParse({ motivo: raw.motivo });
+  const parsed = BaixaPerdaSchema.safeParse({
+    motivo: raw.motivo,
+    // Vem do hidden input do DocumentoUpload, preenchido só quando o
+    // arquivo termina a verificação (RN-EST-05).
+    laudoUploadId: raw.laudoUploadId,
+  });
   if (!parsed.success) {
     return {
       success: false,
@@ -97,6 +103,17 @@ export default function BaixaPerda({ loaderData, actionData }: Route.ComponentPr
           {actionData?.fieldErrors?.motivo && (
             <p className="text-xs text-danger mt-1">{actionData.fieldErrors.motivo}</p>
           )}
+
+          <div className="mt-6">
+            <DocumentoUpload
+              name="laudoUploadId"
+              contextType="manutencao.laudo"
+              label="Laudo técnico"
+              required
+              hint="PDF ou imagem atestando a inutilidade do equipamento (RN-EST-05)."
+              error={actionData?.fieldErrors?.laudoUploadId?.[0]}
+            />
+          </div>
         </div>
 
         <div className="p-6 bg-surface-2 border-t border-surface-2 flex items-center justify-end gap-3">

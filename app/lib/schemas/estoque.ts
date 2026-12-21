@@ -170,6 +170,17 @@ export const BaixaPerdaSchema = z
         "Motivo obrigatório (mínimo 10 caracteres). RN-EST-05."
       )
       .max(500),
+    /**
+     * Upload do laudo técnico, obrigatório pela RN-EST-05.
+     *
+     * A baixa por perda é terminal e tira um bem do patrimônio: sem o laudo,
+     * não há comprovação de que o equipamento foi realmente inutilizado. O
+     * service valida que o upload existe, está READY e pertence a quem está
+     * dando a baixa antes de gravar a URL em `ManutencaoAtivo.urlLaudoTecnico`.
+     */
+    laudoUploadId: z
+      .string()
+      .uuid("Anexe o laudo técnico para concluir a baixa (RN-EST-05)."),
   })
   .strict();
 

@@ -244,7 +244,7 @@ export async function retornarDeManutencao(
  */
 export async function baixaPorPerda(
   itemId: string,
-  input: { motivo: string },
+  input: { motivo: string; laudoUploadId: string },
   user: SessionUser
 ): Promise<{ manutencao: any; item: any }> {
   // 1. Camada 3 RBAC — APENAS ADMIN
@@ -269,7 +269,49 @@ export async function baixaPorPerda(
     "baixaPorPerda"
   );
 
-  // 6. Transação atômica — 2 casos
+  // 6. Valida o laudo técnico (RN-EST-05) antes de abrir a transação.
+  //
+  // A baixa por perda é terminal e tira um bem do patrimônio, então a
+  // comprovação não pode ser opcional. Conferimos que o upload existe, está
+  // READY (passou pelo pipeline de verificação), é documento e pertence a quem
+  // está dando a baixa — senão bastaria informar o id de um upload alheio.
+  const laudo = await prisma.upload.findUnique({
+    where: { id: parsed.laudoUploadId },
+    select: {
+      id: true,
+      userId: true,
+      kind: true,
+      status: true,
+      deletedAt: true,
+      bucket: true,
+      storageKeyPrefix: true,
+      ext: true,
+    },
+  });
+
+  if (!laudo || laudo.deletedAt) {
+    throw new Response("Laudo técnico não encontrado (RN-EST-05).", { status: 404 });
+  }
+  if (laudo.status !== "READY") {
+    throw new Response(
+      "O laudo técnico ainda está em verificação. Aguarde a conclusão e tente de novo.",
+      { status: 409 },
+    );
+  }
+  if (laudo.userId !== user.id) {
+    throw new Response("Laudo técnico inválido para esta baixa.", { status: 403 });
+  }
+  if (laudo.kind !== "document" && laudo.kind !== "image") {
+    throw new Response(
+      "O laudo técnico deve ser um PDF ou uma imagem.",
+      { status: 400 },
+    );
+  }
+
+  // Chave de storage do arquivo, que é o que fica gravado em `urlLaudoTecnico`.
+  const urlLaudoTecnico = `${laudo.bucket}/${laudo.storageKeyPrefix}${laudo.ext ? `.${laudo.ext}` : ""}`;
+
+  // 7. Transação atômica — 2 casos
   const { manutencao, item: updatedItem } = await prisma.$transaction(
     async (tx) => {
       const manutencaoExistente = await tx.manutencaoAtivo.findFirst({
@@ -284,6 +326,7 @@ export async function baixaPorPerda(
             foiPerdaTotal: true,
             dataRetorno: new Date(),
             motivo: parsed.motivo,
+            urlLaudoTecnico,
           },
         });
 
@@ -305,6 +348,7 @@ export async function baixaPorPerda(
           assistenciaTecnica: "N/A — baixa direta",
           enderecoAssistencia: "N/A — baixa direta",
           motivo: parsed.motivo,
+          urlLaudoTecnico,
         },
       });
 
@@ -317,7 +361,7 @@ export async function baixaPorPerda(
     }
   );
 
-  // 7. Log de auditoria (sem motivo — LGPD)
+  // 8. Log de auditoria (sem motivo — LGPD)
   safeLog({
     action: "baixa_perda",
     resource: `item_estoque:${itemId}+manutencao:${manutencao.id}`,
