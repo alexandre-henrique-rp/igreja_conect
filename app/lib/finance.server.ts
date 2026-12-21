@@ -179,7 +179,17 @@ export async function assertSaldoSuficiente(
   caixaId: string,
   valorCentavos: number,
   context: string,
-  options?: { permitirSaldoNegativo?: boolean }
+  options?: {
+    permitirSaldoNegativo?: boolean;
+    /**
+     * Client a usar na leitura. Dentro de uma `$transaction`, passe o `tx`:
+     * sem isso o helper lê com o `prisma` global, **fora** da transação que vai
+     * debitar, e a decisão se apoia num valor que pode ter mudado. Era o caso
+     * de `transferirEntreCaixa`, que relia o caixa dentro da transação mas
+     * comparava com uma leitura externa.
+     */
+    client?: Pick<typeof prisma, "caixa">;
+  }
 ): Promise<void> {
   if (!Number.isInteger(valorCentavos) || valorCentavos <= 0) {
     throw new Response(
@@ -187,7 +197,8 @@ export async function assertSaldoSuficiente(
       { status: 400 }
     );
   }
-  const caixa = await prisma.caixa.findUnique({
+  const db = options?.client ?? prisma;
+  const caixa = await db.caixa.findUnique({
     where: { id: caixaId },
     select: { id: true, nome: true, saldoCentavos: true, ativo: true },
   });

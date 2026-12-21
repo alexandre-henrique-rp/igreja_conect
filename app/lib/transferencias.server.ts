@@ -73,6 +73,23 @@ async function executarTransferenciaAtomica(
   if (idempotencyKey) {
     const existente = await tx.transferenciaCaixa.findUnique({ where: { idempotencyKey } });
     if (existente) {
+      // Compara o payload antes de devolver o cache. Sem isto, reusar a chave
+      // com outro valor, origem ou destino devolvia a transferência antiga com
+      // sucesso, e quem chamou acreditava que a **nova** tinha acontecido.
+      // A chave identifica uma tentativa, não autoriza qualquer conteúdo.
+      const mesmoPayload =
+        existente.caixaOrigemId === input.origemId &&
+        existente.caixaDestinoId === input.destinoId &&
+        existente.valorCentavos === input.valorCentavos;
+
+      if (!mesmoPayload) {
+        throw new Response(
+          "Esta chave de idempotência já foi usada com outros dados. " +
+            "Gere uma nova chave para registrar uma transferência diferente.",
+          { status: 409 },
+        );
+      }
+
       const lancamentos = await tx.lancamento.findMany({ where: { transferenciaGrupoId: existente.id } });
       const s = lancamentos.find(l => l.tipo === "SAIDA")!;
       const e = lancamentos.find(l => l.tipo === "ENTRADA")!;
@@ -89,8 +106,11 @@ async function executarTransferenciaAtomica(
   const [origem, destino] = await Promise.all([tx.caixa.findUniqueOrThrow({ where: { id: input.origemId }, select: { id: true, ativo: true, saldoCentavos: true, nome: true } }), tx.caixa.findUniqueOrThrow({ where: { id: input.destinoId }, select: { id: true, ativo: true, saldoCentavos: true, nome: true } })]);
   if (!origem.ativo) throw new Response(`Caixa de origem "${origem.nome}" esta arquivado.`, { status: 409 });
   if (!destino.ativo) throw new Response(`Caixa de destino "${destino.nome}" esta arquivado.`, { status: 409 });
-  // 3) Saldo (SEC-S07-004: helper canonico)
-  await assertSaldoSuficiente(origem.id, input.valorCentavos, "Transferencia entre caixas");
+  // 3) Saldo (SEC-S07-004: helper canonico, lendo DENTRO da transacao).
+  // Passar `tx` importa: sem isso o helper relia o caixa com o `prisma` global,
+  // fora desta transacao, e a decisao se apoiava num valor que podia ter mudado
+  // entre a leitura do passo 2 e o debito do passo 6.
+  await assertSaldoSuficiente(origem.id, input.valorCentavos, "Transferencia entre caixas", { client: tx });
   // 4) + 5) Lancamentos
   const saidaLanc = await tx.lancamento.create({ data: { tipo: "SAIDA", categoria: "TRANSFERENCIA", valorCentavos: input.valorCentavos, caixaId: origem.id, transferenciaGrupoId: transferencia.id, dataCompetencia: input.data, descricao: input.descricao ?? `Transferencia para ${destino.nome}` } });
   const entradaLanc = await tx.lancamento.create({ data: { tipo: "ENTRADA", categoria: "TRANSFERENCIA", valorCentavos: input.valorCentavos, caixaId: destino.id, transferenciaGrupoId: transferencia.id, dataCompetencia: input.data, descricao: input.descricao ?? `Transferencia de ${origem.nome}` } });

@@ -687,3 +687,92 @@ async function transferirEntreCaixa(
     user
   );
 }
+
+describe("transferirEntreCaixa — idempotência (SEC-S07-003)", () => {
+  it("mesma chave com o mesmo payload devolve o resultado em cache", async () => {
+    const origem = await makeCaixa({ nome: "Origem Idem", saldoCentavos: 100_000 });
+    const destino = await makeCaixa({ nome: "Destino Idem", saldoCentavos: 0 });
+    const user = userWith("ADMIN");
+    const chave = crypto.randomUUID();
+
+    const payload = {
+      origemId: origem.id,
+      destinoId: destino.id,
+      valorCentavos: 10_000,
+      idempotencyKey: chave,
+    };
+
+    const primeira = await transferirEntreCaixa(payload, user);
+    const segunda = await transferirEntreCaixa(payload, user);
+
+    expect(segunda.transferenciaId).toBe(primeira.transferenciaId);
+    // O caixa é debitado uma vez só.
+    const o = await prismaTest.caixa.findUnique({ where: { id: origem.id } });
+    expect(o?.saldoCentavos).toBe(90_000);
+    expect(await prismaTest.transferenciaCaixa.count()).toBe(1);
+  });
+
+  it("mesma chave com payload diferente é recusada", async () => {
+    // Antes o resultado em cache era devolvido sem comparar nada: quem reusasse
+    // a chave com outro valor recebia um 200 e achava que a nova transferência
+    // tinha acontecido.
+    const origem = await makeCaixa({ nome: "Origem Conflito", saldoCentavos: 100_000 });
+    const destino = await makeCaixa({ nome: "Destino Conflito", saldoCentavos: 0 });
+    const user = userWith("ADMIN");
+    const chave = crypto.randomUUID();
+
+    await transferirEntreCaixa(
+      { origemId: origem.id, destinoId: destino.id, valorCentavos: 10_000, idempotencyKey: chave },
+      user,
+    );
+
+    let capturado: unknown = null;
+    try {
+      await transferirEntreCaixa(
+        { origemId: origem.id, destinoId: destino.id, valorCentavos: 50_000, idempotencyKey: chave },
+        user,
+      );
+    } catch (e) {
+      capturado = e;
+    }
+
+    expect(capturado).toBeInstanceOf(Response);
+    expect((capturado as Response).status).toBe(409);
+
+    // Nada mudou por causa da tentativa recusada.
+    const o = await prismaTest.caixa.findUnique({ where: { id: origem.id } });
+    expect(o?.saldoCentavos).toBe(90_000);
+    expect(await prismaTest.transferenciaCaixa.count()).toBe(1);
+  });
+
+  it("duas execuções em paralelo com a mesma chave transferem uma vez só", async () => {
+    // Ambas passavam pelo findUnique sem achar nada e tentavam criar; a segunda
+    // batia na constraint unique e o P2002 subia como erro bruto do Prisma.
+    const origem = await makeCaixa({ nome: "Origem Corrida", saldoCentavos: 100_000 });
+    const destino = await makeCaixa({ nome: "Destino Corrida", saldoCentavos: 0 });
+    const user = userWith("ADMIN");
+    const chave = crypto.randomUUID();
+    const payload = {
+      origemId: origem.id,
+      destinoId: destino.id,
+      valorCentavos: 10_000,
+      idempotencyKey: chave,
+    };
+
+    const resultados = await Promise.allSettled([
+      transferirEntreCaixa(payload, user),
+      transferirEntreCaixa(payload, user),
+    ]);
+
+    // Nenhuma pode falhar com erro bruto do Prisma.
+    for (const r of resultados) {
+      if (r.status === "rejected") {
+        expect(String(r.reason)).not.toContain("P2002");
+      }
+    }
+
+    expect(await prismaTest.transferenciaCaixa.count()).toBe(1);
+    const o = await prismaTest.caixa.findUnique({ where: { id: origem.id } });
+    expect(o?.saldoCentavos).toBe(90_000);
+  });
+});
