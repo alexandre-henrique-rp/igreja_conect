@@ -874,3 +874,81 @@ abaixo do limite, e foi deixado como está — é inconsistente, mas não é bug
 Editei `finance.server.ts` enquanto a suíte completa já estava em execução, o
 que torna aquele resultado inválido como verificação. Rodei de novo no estado
 estável antes de commitar.
+
+---
+
+# Fase 10 — Estoque e LGPD
+
+## A8 — IP em claro, e um teste que sustentava o vazamento
+
+`ALLOWED_FIELDS` do `safeLog` continha `"ip"`, então o endereço ia para o
+console em texto puro, contra a GUIDELINES §7. Três agravantes:
+
+1. `rate-limit.server.ts:43` afirmava no comentário que "raw IP nunca toca o
+   log" — falso justamente por causa dessa allowlist.
+2. Havia um **teste pré-existente** exigindo `ALLOWED_FIELDS.has("ip") === true`.
+   Corrigir o vazamento quebrava a suíte e pareceria regressão.
+3. O hash era SHA-256 **puro**. IPv4 tem 2³² endereços: o valor é revertido por
+   força bruta em minutos, e dado reidentificável continua sendo dado pessoal
+   para a LGPD.
+
+Agora é HMAC-SHA256 com segredo derivado de `SESSION_SECRET`, com rótulo de
+separação de domínio. `logAction` envia `ipHash` ao `safeLog`: seria filtrado de
+qualquer forma, mas bastava alguém reintroduzir `"ip"` na allowlist para o
+vazamento voltar.
+
+**Compatibilidade:** os 151 `ipHash` já gravados usam o algoritmo antigo e não
+são comparáveis com os novos. Nenhum código compara esses valores entre
+registros, então o impacto é só de correlação histórica.
+
+## A9 — Hard-delete contornava a proteção do schema
+
+`excluirItem` apagava `movimentacaoEstoque` e `manutencaoAtivo` antes do item, na
+mesma transação, contornando o `onDelete: Restrict` que existe exatamente para
+proteger a trilha. Em estoque de igreja a movimentação é a prova de quem retirou
+o quê.
+
+Item com histórico agora só pode ser arquivado; item nunca usado segue
+excluível. A reversão do guarda revelou um efeito colateral do estado anterior:
+sem ele, o `delete` bate no `Restrict` e o usuário recebe erro cru do Prisma em
+vez de mensagem clara.
+
+## A6 — Laudo técnico nunca era gravado
+
+`baixaPorPerda` recebia só `{ motivo }`; `urlLaudoTecnico` existia no schema e
+ficava sempre nulo.
+
+**Por que não refatorei o `ComprovanteUpload`:** ele anexa a um lançamento já
+salvo e chama endpoint de vínculo. O laudo precisa subir **antes** de existir
+`ManutencaoAtivo`, então o padrão correto é o do avatar em `membros.novo` —
+hidden input com o `uploadId`, vínculo feito pela action. Forçar um componente a
+servir aos dois fluxos acoplaria coisas diferentes.
+
+O hidden input só recebe valor quando o arquivo chega a READY, então o schema
+barra submit com arquivo em processamento.
+
+**A validação não se contenta com o id:**
+
+| Checagem | O que fecha |
+|---|---|
+| Existe e não apagado | id inventado |
+| Status READY | MIME real ainda desconhecido |
+| `userId` é quem dá a baixa | **id de upload alheio** |
+| `kind` documento ou imagem | áudio/vídeo como "laudo" |
+
+Roda antes da transação, com teste confirmando que o item permanece
+`DISPONIVEL` e ativo quando o laudo é recusado.
+
+## Padrão recorrente: teste que trava o bug
+
+Segundo caso na auditoria. Na Fase 2, o teste de limite de 12 discípulos passava
+pelo motivo errado, capturando o erro da flag em vez do limite. Aqui, uma
+asserção exigia o campo que vazava.
+
+Suíte verde num comportamento que contraria a documentação é motivo para
+desconfiar do teste, não só do código.
+
+## Terceiro comentário que afirmava o oposto do código
+
+Depois de `normalizeQ` ("lowercase resolve case") e de `travarSaida()`
+(inexistente), agora `rate-limit.server.ts` ("raw IP nunca toca o log").

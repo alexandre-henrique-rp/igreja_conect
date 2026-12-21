@@ -4,10 +4,10 @@
 Corrigir os bugs da auditoria do Igreja Conect (RR7 + Prisma + SQLite), em ordem de severidade e depois os itens de frontend/CSS, com cada fase entregando um incremento funcional e testável, escrevendo o teste que falha antes da correção (TDD).
 
 ## Next Step
-Fase 10: estoque e LGPD. Dois itens precisam de decisão do usuário antes de codificar: o IP gravado em claro no log (`audit.server.ts:20,80`, contra a própria GUIDELINES, e com hash sem chave quando usado) e o hard-delete de item de estoque (`itemEstoque.server.ts:504-524`), que apaga movimentações e manutenções para contornar o `onDelete: Restrict`.
+Fase 11: concorrência e transações. Envolver contagem e update de discipulado em `$transaction` (limite de 12 furável), passar `tx` para `assertSaldoSuficiente` em `transferencias.server.ts:93`, usar `decrement` com checagem em `requisicaoCompra.server.ts:325`, comparar hash do payload na idempotência e tratar P2002, e fazer `usarConvite` usar `updateMany` com `usedAt: null`.
 
 ## Current Phase
-Phase 10
+Phase 11
 
 ## Phases
 
@@ -144,12 +144,18 @@ Phase 10
 
 
 ### Phase 10: Estoque e LGPD (A6, A8, A9)
-- [ ] `baixaPorPerda` exige id de laudo enviado (RN-EST-05)
-- [ ] Remover `ip` da allowlist de auditoria em `app/lib/audit.server.ts` ~20 e ~80; usar `ipHash`
-- [ ] Bloquear hard-delete de item com movimentações (somente arquivar)
-- [ ] Testes por item
-- [ ] Demo: nenhum IP puro nos logs; item com histórico é arquivado
-- **Status:** pending
+- [x] A8: `ip` removido da allowlist do `safeLog`; `logAction` envia `ipHash`
+- [x] A8: SHA-256 puro trocado por HMAC-SHA256 com segredo (IPv4 tem só 2³² valores)
+- [x] A8: corrigido teste pré-existente que exigia `has("ip") === true` e travava o vazamento
+- [x] A8: comentário falso de `rate-limit.server.ts` e GUIDELINES §7 atualizados
+- [x] A9: hard-delete bloqueado para item com movimentação ou manutenção; só arquivar
+- [x] A9: item nunca usado segue excluível, para desfazer cadastro errado
+- [x] A6: `DocumentoUpload` criado (fluxo pré-registro, diferente do `ComprovanteUpload`)
+- [x] A6: `laudoUploadId` obrigatório no schema; service valida existência, READY, dono e kind
+- [x] A6: validação antes da transação, com teste provando que o item não muda de status se recusado
+- [x] Testes: 3 de IP + 5 de histórico + 8 de laudo; os três bugs provados por reversão
+- [x] Demo: `npm test` verde — 119 arquivos, 1299 testes
+- **Status:** complete
 
 
 ### Phase 11: Concorrência e transações (A10, M3, M4, M5, M11)
