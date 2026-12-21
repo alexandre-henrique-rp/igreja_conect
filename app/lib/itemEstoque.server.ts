@@ -518,11 +518,30 @@ export async function excluirItem(
     throw new Response("Arquive o item antes de excluí-lo permanentemente.", { status: 409 });
   }
 
-  await prisma.$transaction([
-    prisma.movimentacaoEstoque.deleteMany({ where: { itemEstoqueId: id } }),
-    prisma.manutencaoAtivo.deleteMany({ where: { itemEstoqueId: id } }),
-    prisma.itemEstoque.delete({ where: { id } }),
+  // O schema usa `onDelete: Restrict` em `movimentacaoEstoque` e
+  // `manutencaoAtivo` justamente para proteger a trilha de auditoria. A versão
+  // anterior contornava essa proteção apagando as filhas antes do item, dentro
+  // da mesma transação, o que destruía o histórico de quem retirou o quê.
+  // Nenhuma regra de negócio autoriza isso.
+  const [movimentacoes, manutencoes] = await Promise.all([
+    prisma.movimentacaoEstoque.count({ where: { itemEstoqueId: id } }),
+    prisma.manutencaoAtivo.count({ where: { itemEstoqueId: id } }),
   ]);
+
+  if (movimentacoes > 0 || manutencoes > 0) {
+    const partes = [
+      movimentacoes > 0 ? `${movimentacoes} movimentação(ões)` : null,
+      manutencoes > 0 ? `${manutencoes} manutenção(ões)` : null,
+    ].filter(Boolean);
+    throw new Response(
+      `Este item tem histórico (${partes.join(" e ")}) e não pode ser excluído. ` +
+        `Ele permanece arquivado e fora das listagens.`,
+      { status: 409 },
+    );
+  }
+
+  // Item nunca usado: a exclusão é segura e permite desfazer cadastro errado.
+  await prisma.itemEstoque.delete({ where: { id } });
 
   return { success: true };
 }
