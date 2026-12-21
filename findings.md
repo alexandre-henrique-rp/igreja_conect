@@ -762,3 +762,57 @@ contagem e plano de consulta, que não dependem disso.
 
 O comentário de `normalizeQ` afirmava que "lowercase resolve case" e foi
 corrigido junto.
+
+---
+
+# Fase 8 — Aprovação de requisição de compra (A3, corrigido)
+
+## O bug tinha dois lados opostos ao mesmo tempo
+
+`assertCanManageEstoque` aceita ADMIN, PASTOR e SECRETARIO: é o perfil de
+**almoxarifado**, não o de aprovação. Usá-lo nas três decisões causava:
+
+| Perfil | Matriz | Comportamento real |
+|---|---|---|
+| SECRETARIO | "✅ (solicita)" | **aprovava e executava** a própria compra |
+| FINANCEIRO | "✅ (aprova)" | recebia **403** |
+
+## Caminho completo sem segunda pessoa
+
+Não havia nenhuma checagem de segregação. Combinado com o bug de cargo, um
+SECRETARIO podia: solicitar a compra → aprovar a própria solicitação →
+registrar o pagamento saindo do caixa. Nenhum segundo par de olhos em
+organização que lida com doação.
+
+Provado por reversão: removendo `assertNaoAutoaprovacao`, os 2 testes de
+autoaprovação voltam a falhar.
+
+## Ambiguidade da matriz, resolvida por decisão
+
+A matriz marca ADMIN e FINANCEIRO com "✅ (aprova)" e SECRETÁRIO com
+"✅ (solicita)", mas o PASTOR tem apenas "✅", sem anotação. Levei ao usuário em
+vez de escolher sozinho: decidido que o "✅" puro significa acesso total,
+então o PASTOR aprova.
+
+## RN-EST-06 dizia mais do que era praticável
+
+O texto afirmava que `solicitadoPor`, `aprovadoPor` e `compradoPor` são "`Membro`
+**distintos**". Ao pé da letra, isso exige **três pessoas com cargo por compra**,
+e numa igreja pequena nenhuma requisição chegaria a COMPRADA — travaria por
+falta de gente, não por falta de permissão.
+
+Apresentei a consequência e o usuário optou pelo bloqueio mínimo: quem solicita
+não aprova, mas pode executar a compra que outra pessoa aprovou. A regra foi
+reescrita para dizer isso, em vez de manter um texto que o código nunca
+cumpriria.
+
+## Camada 1 duplicava a regra errada
+
+`estoque.requisicoes.$id.tsx` tinha `["ADMIN", "PASTOR", "SECRETARIO"]`
+**hardcoded** no `podeGerenciar`. Mesmo corrigindo o service, a UI continuaria
+oferecendo o botão ao SECRETARIO e escondendo do FINANCEIRO. Agora deriva de
+`APROVAR_REQUISICAO_CARGOS`.
+
+É o terceiro caso nesta auditoria em que a mesma regra escrita em dois lugares
+divergiu — depois do escopo de membros (Fase 7) e dos filtros de relatório
+(Fase 4).

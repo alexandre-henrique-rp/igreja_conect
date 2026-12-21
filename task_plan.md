@@ -4,10 +4,10 @@
 Corrigir os bugs da auditoria do Igreja Conect (RR7 + Prisma + SQLite), em ordem de severidade e depois os itens de frontend/CSS, com cada fase entregando um incremento funcional e testável, escrevendo o teste que falha antes da correção (TDD).
 
 ## Next Step
-Fase 8: criar `assertCanAprovarRequisicao` (ADMIN, FINANCEIRO) e impedir autoaprovação em `estoque.requisicoes.$id.tsx`, que hoje usa `assertCanManageEstoque` e deixa SECRETARIO aprovar a própria compra.
+Fase 9: integridade financeira — remover `permitirSaldoNegativo: true` de `lancamentos.server.ts:91-97` (RN-FIN-04), revalidar saldo dentro da transação, e impedir DIZIMO em lançamento de SAIDA. ATENÇÃO: o saldo negativo foi introduzido de propósito no commit `e92d6e49`; confirmar a intenção com o usuário antes de reverter.
 
 ## Current Phase
-Phase 8
+Phase 9
 
 ## Phases
 
@@ -118,12 +118,16 @@ Phase 8
 
 
 ### Phase 8: Aprovação de requisições por cargo (A3)
-- [ ] Criar `assertCanAprovarRequisicao` (ADMIN, FINANCEIRO)
-- [ ] Requisitante não aprova a própria requisição
-- [ ] Aplicar em aprovar, rejeitar e comprar em `app/routes/app/estoque.requisicoes.$id.tsx`
-- [ ] Testes: SECRETARIO não aprova; autoaprovação bloqueada
-- [ ] Demo: fluxo de aprovação segue a matriz de RBAC
-- **Status:** pending
+- [x] DECISÃO do usuário: aprovam ADMIN, PASTOR e FINANCEIRO; bloqueio só na autoaprovação
+- [x] `assertCanAprovarRequisicao` criada; `assertCanManageEstoque` é almoxarifado, não aprovação
+- [x] `assertNaoAutoaprovacao` impede aprovar a própria solicitação, inclusive para ADMIN
+- [x] Aplicado nas 3 decisões do service (camada 3) e nas 3 da rota (camada 2)
+- [x] Camada 1: `podeGerenciar` deriva de `APROVAR_REQUISICAO_CARGOS` em vez de lista hardcoded
+- [x] Camada 1: bloco de aprovação some para o próprio solicitante
+- [x] Testes: 13, com os dois lados do bug provados em vermelho e o bloqueio provado por reversão
+- [x] RN-EST-06 reescrita: "três Membro distintos" travaria igreja pequena
+- [x] Demo: `npm test` verde — 117 arquivos, 1273 testes
+- **Status:** complete
 
 
 ### Phase 9: Integridade financeira (A4, A5, B3)
@@ -229,6 +233,8 @@ Phase 8
 | Cada fase é um incremento testável com TDD (teste falhando antes da correção) | Pedido explícito do usuário |
 | Fase 12 fica bloqueada até decisão do usuário sobre regras de negócio | Matriz x código é decisão de produto, não correção técnica |
 | Só os arquivos de planejamento são escritos nesta etapa; nenhum código-fonte é alterado | Pedido explícito do usuário |
+| Aprovam requisição: ADMIN, PASTOR e FINANCEIRO | Decisão do usuário; o "✅" sem anotação do PASTOR na matriz foi lido como acesso total |
+| Segregação só na aprovação, não nas três etapas | Exigir três pessoas distintas, como a RN-EST-06 dizia ao pé da letra, travaria o fluxo em igreja com poucos cargos |
 | `calendarDate()` trata meia-noite UTC exata como já normalizada | Sem isso o schema não é idempotente e revalidar dado do banco desloca a data um dia; o custo é uma janela de 1 ms |
 | `DEFAULT CURRENT_TIMESTAMP` removido do banco, não só do schema | O drift de `cultos` foi resolvido antes, o que destravou `migrate dev` e permitiu a DDL correta |
 | `prisma/dev.db` arquivado antes de remover | Não era rastreado pelo git, então apagar seria irreversível |
