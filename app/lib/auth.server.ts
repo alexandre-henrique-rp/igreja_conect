@@ -23,7 +23,14 @@ export async function verifyCredentials(
 ): Promise<SessionUser | null> {
   const membro = await prismaClient.membro.findUnique({
     where: { email },
-    select: { id: true, nome: true, cargo: true, senhaHash: true },
+    select: {
+      id: true,
+      nome: true,
+      cargo: true,
+      senhaHash: true,
+      isDiscipulador: true,
+      ministerios: { where: { lider: true }, select: { ministerioId: true } },
+    },
   });
 
   if (!membro || !membro.senhaHash) return null;
@@ -35,6 +42,8 @@ export async function verifyCredentials(
     id: membro.id,
     nome: membro.nome,
     cargo: membro.cargo,
+    isDiscipulador: membro.isDiscipulador,
+    ministeriosLiderados: membro.ministerios.map((v) => v.ministerioId),
   };
 }
 

@@ -14,6 +14,7 @@ import { createRoutesStub } from "react-router";
 import { renderToString } from "react-dom/server";
 import { hashPassword } from "~/lib/auth.server";
 import { prismaTest, setupTestDb } from "../../../tests/helpers/db";
+import type { SessionUser } from "~/lib/session.types";
 
 type LoaderData = {
   membro: { id: string; nome: string } | null;
@@ -54,7 +55,7 @@ beforeEach(async () => {
 async function makeAuthUser(
   cargo: string | null,
   nome = "Auth User"
-): Promise<{ id: string; nome: string; cargo: string | null }> {
+): Promise<SessionUser> {
   const m = await prismaTest.membro.create({
     data: {
       nome,
@@ -64,7 +65,13 @@ async function makeAuthUser(
       senhaHash: await hashPassword("senha-123"),
     },
   });
-  return { id: m.id, nome: m.nome, cargo };
+  return {
+    id: m.id,
+    nome: m.nome,
+    cargo,
+    isDiscipulador: m.isDiscipulador,
+    ministeriosLiderados: [],
+  };
 }
 
 function makeGetRequest(url: string): Request {
@@ -81,7 +88,7 @@ function makePostRequest(url: string, data: Record<string, string>): Request {
 
 function args(
   request: Request,
-  user: { id: string; nome: string; cargo: string | null } | null,
+  user: SessionUser | null,
   params: Record<string, string> = {}
 ) {
   return {

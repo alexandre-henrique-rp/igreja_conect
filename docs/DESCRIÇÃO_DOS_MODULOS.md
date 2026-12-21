@@ -10,20 +10,26 @@
 
 ## 📋 Matriz de Controle de Acesso Baseado em Papéis (RBAC)
 
-O sistema conta com **6 perfis administrativos** (enum `Cargo` em `prisma/schema.prisma`). Toda decisão de acesso passa por **3 camadas** (UI → loader → service) — defense in depth. Detalhes técnicos em `.harness/RAG/security-rbac-matrix.md`.
+O sistema conta com **5 perfis administrativos** no enum `Cargo` (`prisma/schema.prisma`): ADMIN, PASTOR, SECRETARIO, FINANCEIRO e LIDER_MINISTERIO. Toda decisão de acesso passa por **3 camadas** (UI → loader → service) — defense in depth. Detalhes técnicos em `.harness/RAG/security-rbac-matrix.md`.
+
+> ⚠️ **DISCIPULADOR não é um cargo.** A matriz o listava como sexto perfil, mas ele nunca existiu no enum `Cargo`. O mecanismo real é a flag `Membro.isDiscipulador`, que é **capacidade e não papel**: um ADMIN pode discipular pessoas sem ter o acesso restringido. Enquanto a linha dizia o contrário, havia três ramos `user.cargo === "DISCIPULADOR"` no código, todos mortos, e o escopo restrito que eles prometiam aplicar não existia (Fase 14).
 
 **Legenda:** ✅ = permitido · 👁 = apenas leitura · 🚫 = bloqueado · 🔒 = escopo restrito
 
 | Perfil | Membros (CRUD) | Dízimos (RN-MEM-03) | Financeiro | Estoque Consumo | Estoque Patrimônio | Manutenção Baixa (RN-EST-05) | Requisição Compra | Cultos/Escalas | Células | Eventos |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | **ADMIN** | ✅ | 👁 | ✅ | ✅ (autoriza) | ✅ | ✅ | ✅ (aprova) | ✅ | ✅ | ✅ |
-| **PASTOR** | ✅ | 👁 | ✅ | 👁 | 👁 | 🚫 | ✅ | ✅ | ✅ | ✅ |
+| **PASTOR** | ✅ | 👁 | ✅ | ✅ | ✅ | 🚫 | ✅ | ✅ | ✅ | ✅ |
 | **FINANCEIRO** | ✅ | 👁 | ✅ (trava saldo) | 👁 | 👁 | 🚫 | ✅ (aprova) | 👁 | 👁 | 👁 |
 | **SECRETÁRIO(A)** | ✅ | 🚫 | ✅ (trava saldo) | ✅ (autoriza) | ✅ (envio) | 🚫 | ✅ (solicita) | ✅ | ✅ | ✅ |
-| **DISCIPULADOR** | ✅ 🔒 (escopo: seus discípulos) | 🚫 | 🚫 | 👁 | 👁 | 🚫 | 👁 | 👁 | 👁 | 👁 |
+| **discipulador** (flag, sem cargo) | ✅ 🔒 (escopo: seus discípulos) | 🚫 | 🚫 | 👁 | 👁 | 🚫 | 👁 | 🚫 | 👁 | 👁 |
 | **LÍDER MIN.** | ✅ 🔒 (escopo: seu min.) | 🚫 | 🚫 | 👁 | 👁 | 🚫 | 👁 | ✅ (escalas do min.) | 👁 | ✅ |
 
-> 🔒 **Escopo restrito:** DISCIPULADOR vê apenas membros onde `discipuladorId === user.id`. LIDER_MINISTERIO vê apenas membros onde `ministerios.some(ministerioId === user.ministerioLideranca)`. Aplicado via `where` no Prisma (camada service).
+> 🔒 **Escopo restrito (Fase 14):** quem não tem cargo amplo (ADMIN, PASTOR, SECRETARIO ou FINANCEIRO) vê a **união** de três conjuntos — a si mesmo, seus discípulos (`discipuladorId === user.id`) e os membros dos ministérios que lidera (`MinisterioMembro.lider = true`). Fonte única em `escopoDeMembros` (`app/lib/members.server.ts`), consumida por `listMembros`, `getMembroById`, o autocomplete de `/api/search` e o dashboard.
+>
+> A versão anterior desta nota previa só o filtro por ministério, enquanto o código aplicava só o filtro por discipulado — um líder que não discipulasse ninguém abria a lista de membros vazia. A nota também falava em `user.ministerioLideranca` no singular, mas `MinisterioMembro.lider` é por vínculo: a mesma pessoa lidera N ministérios.
+>
+> **Estoque de consumo e patrimônio do PASTOR:** passou de 👁 para ✅ na Fase 14. O código sempre teve `ESTOQUE_MANAGE_CARGOS = ["ADMIN", "PASTOR", "SECRETARIO"]`, e negar a edição de item a quem a matriz já habilita a aprovar a requisição de compra era incoerente. Em igreja pequena o pastor costuma ser quem administra.
 
 ---
 

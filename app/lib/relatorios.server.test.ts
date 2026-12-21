@@ -40,7 +40,7 @@ beforeEach(async () => {
   await prismaTest.caixa.deleteMany();
 });
 
-const admin = { id: "u-admin", nome: "Admin", cargo: "ADMIN" as const };
+const admin = { id: "u-admin", nome: "Admin", cargo: "ADMIN" as const, isDiscipulador: false, ministeriosLiderados: [] };
 
 async function caixaComLancamento(dia: string, valorCentavos = 10_000) {
   const caixa = await prismaTest.caixa.create({

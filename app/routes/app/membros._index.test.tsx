@@ -3,7 +3,8 @@
  *
  * Cobre o loader e o componente padrão da rota:
  *  - Loader com ADMIN + ?tipo=VISITANTE → chama listMembros com filtro correto
- *  - Loader com DISCIPULADOR → força discipuladorId = user.id (RBAC fina)
+ *  - Loader com LIDER_MINISTERIO → escopo restrito (si mesmo + discípulos +
+ *    membros dos ministérios que lidera)
  *  - Render básico: renderiza TabelaMembros com membros retornados
  *  - Empty state: "Nenhum membro com esses filtros" + botão Limpar
  *
@@ -29,7 +30,14 @@ type Cargo =
   | "FINANCEIRO"
   | "LIDER_MINISTERIO";
 
-type SessionUser = { id: string; nome: string; cargo: Cargo | null };
+/**
+ * O tipo real vem de `~/lib/session.types`. Este arquivo declarava um alias
+ * local `{ id, nome, cargo }`, que **sombreava** o tipo do projeto: quando
+ * `SessionUser` ganhou `isDiscipulador` e `ministeriosLiderados` na Fase 14, o
+ * compilador não apontou nada aqui e os testes só quebraram em runtime, dentro
+ * de `escopoDeMembros`. Importar é o que mantém o compilador útil.
+ */
+import type { SessionUser } from "~/lib/session.types";
 
 type MembroListItem = {
   id: string;
@@ -114,7 +122,7 @@ function loaderArgs(request: Request, user: SessionUser) {
 async function makeAuthUser(
   cargo: Cargo,
   nome = "Auth User"
-): Promise<{ id: string; nome: string; cargo: Cargo }> {
+): Promise<SessionUser> {
   const m = await prismaTest.membro.create({
     data: {
       nome,
@@ -124,7 +132,13 @@ async function makeAuthUser(
       senhaHash: await hashPassword("senha-123"),
     },
   });
-  return { id: m.id, nome: m.nome, cargo };
+  return {
+    id: m.id,
+    nome: m.nome,
+    cargo,
+    isDiscipulador: m.isDiscipulador,
+    ministeriosLiderados: [],
+  };
 }
 
 /** Helper: cria membro genérico (sem cargo). */
@@ -158,7 +172,7 @@ describe("membros._index — loader (S02-T04)", () => {
     expect(result.filterValues.tipo).toBe("VISITANTE");
   });
 
-  it("DISCIPULADOR: força discipuladorId = user.id (RBAC fina, ignora query string)", async () => {
+  it("LIDER_MINISTERIO sem ministério: vê a si mesmo e seus discípulos, e nada além", async () => {
     const disc = await makeAuthUser("LIDER_MINISTERIO", "Disc Test");
     // Cria 2 discípulos do "disc" + 1 membro sem discipulador (que não deveria aparecer)
     const aluno1 = await makeMembro("Aluno 1");
@@ -175,10 +189,16 @@ describe("membros._index — loader (S02-T04)", () => {
 
     const result = await loader(loaderArgs(makeRequest("http://localhost/app/membros"), disc));
 
-    // Apenas os discípulos de disc aparecem (RBAC força escopo).
-    expect(result.total).toBe(2);
-    expect(result.items.map((i) => i.nome).sort()).toEqual(["Aluno 1", "Aluno 2"]);
-    // DISCIPULADOR não pode ter filtro de discipuladorId próprio via URL
+    // Os dois discípulos **e o próprio usuário** (Fase 14, decisão 1c): antes o
+    // escopo era só `discipuladorId`, então quem não discipulasse ninguém abria
+    // a lista vazia sem a tela explicar por quê. "Sem Discipulador" fica fora.
+    expect(result.items.map((i) => i.nome).sort()).toEqual([
+      "Aluno 1",
+      "Aluno 2",
+      "Disc Test",
+    ]);
+    expect(result.total).toBe(3);
+    // O escopo não vira filtro visível: nada de `discipuladorId` na URL.
     expect(result.filterValues.discipuladorId).toBeUndefined();
   });
 

@@ -26,6 +26,7 @@
  */
 import { prisma } from "~/db/prisma.server";
 import type { SessionUser } from "./session.types";
+import { escopoDeMembros } from "./members.server";
 
 /** Tipo de lançamento simplificado para o dashboard. */
 export type ContribuicaoResumo = {
@@ -92,12 +93,12 @@ export async function getDashboardData(
   const canSeeFinance = user.cargo && ["ADMIN", "PASTOR", "FINANCEIRO", "SECRETARIO"].includes(user.cargo);
   const canSeeDizimos = user.cargo && ["ADMIN", "PASTOR", "FINANCEIRO"].includes(user.cargo);
 
-  // Where base para membros: DISCIPULADOR/LIDER_MINISTERIO só veem o seu escopo
-  // (a si mesmos e aos seus discípulos), como em `listMembros`.
-  const escopoRestrito = user.cargo === "DISCIPULADOR" || user.cargo === "LIDER_MINISTERIO";
-  const membroWhere: Record<string, unknown> = escopoRestrito
-    ? { OR: [{ discipuladorId: user.id }, { id: user.id }] }
-    : {};
+  // Where base para membros: mesma fonte de `listMembros` e `getMembroById`.
+  // Antes o dashboard reimplementava o filtro, e a cópia já divergia — não
+  // conhecia os ministérios liderados, e comparava `user.cargo ===
+  // "DISCIPULADOR"`, que nunca podia ser verdadeiro porque `DISCIPULADOR` não
+  // existe no enum `Cargo`. Sexto caso de regra duplicada no projeto.
+  const membroWhere: Record<string, unknown> = escopoDeMembros(user);
 
   // Where para visitantes
   const visitanteWhere = {

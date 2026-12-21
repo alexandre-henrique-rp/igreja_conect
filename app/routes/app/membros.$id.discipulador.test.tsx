@@ -38,7 +38,7 @@ beforeEach(async () => {
 // ----------------- helpers -----------------
 
 function userWith(cargo: string | null, id = "u-" + cargo): SessionUser {
-  return { id, nome: `User ${cargo}`, cargo };
+  return { id, nome: `User ${cargo}`, cargo, isDiscipulador: false, ministeriosLiderados: [] };
 }
 
 async function makeMembro(opts: { nome: string; discipuladorId?: string | null }) {
@@ -140,11 +140,7 @@ describe("membros.$id.discipulador — action (S03-T13)", () => {
     });
     const aluno = await makeMembro({ nome: "Filho", discipuladorId: disc.id });
     const res = await action(
-      actionArgs(aluno.id, "POST", {
-        id: disc.id,
-        nome: "Disc",
-        cargo: "LIDER_MINISTERIO",
-      })
+      actionArgs(aluno.id, "POST", { id: disc.id, nome: "Disc", cargo: "LIDER_MINISTERIO", isDiscipulador: false, ministeriosLiderados: [] })
     );
     expect(res.status).toBe(302);
   });

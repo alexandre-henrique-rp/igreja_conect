@@ -46,7 +46,7 @@ beforeEach(async () => {
 });
 
 function userWith(cargo: string | null, id = "u-" + (cargo ?? "none")): SessionUser {
-  return { id, nome: `User ${cargo ?? "none"}`, cargo };
+  return { id, nome: `User ${cargo ?? "none"}`, cargo, isDiscipulador: false, ministeriosLiderados: [] };
 }
 
 async function makeCaixa(opts: {

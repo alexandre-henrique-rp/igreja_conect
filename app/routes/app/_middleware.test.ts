@@ -127,11 +127,7 @@ describe("app/_middleware — authMiddleware (S01-T05)", () => {
     expect(res).toBeInstanceOf(Response);
     expect(next).toHaveBeenCalledTimes(1);
     const user = context.get(userContext);
-    expect(user).toEqual({
-      id: membro.id,
-      nome: membro.nome,
-      cargo: membro.cargo,
-    });
+    expect(user).toEqual({ id: membro.id, nome: membro.nome, cargo: membro.cargo, isDiscipulador: false, ministeriosLiderados: [] });
   });
 
   it("cookie inválido (sessão inexistente) → throws redirect (mesmo que anônimo)", async () => {

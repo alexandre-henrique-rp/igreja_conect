@@ -192,35 +192,65 @@ export async function listMembros(
 }
 
 /**
- * Cargos cujo acesso a membros é restrito aos próprios discípulos.
+ * Cargos que enxergam a igreja inteira.
  *
- * `DISCIPULADOR` está na matriz de RBAC mas não no enum `Cargo` do schema, então
- * hoje o ramo só é exercido por `LIDER_MINISTERIO`. Mantido para quando o cargo
- * existir de fato (ver pendência de alinhamento da matriz).
+ * O escopo **falha fechado**: qualquer outro caso — `LIDER_MINISTERIO`,
+ * discipulador sem cargo amplo, ou cargo nulo — é restrito. Os chamadores já
+ * devolvem 403 para quem não tem cargo, mas o filtro não pode depender disso:
+ * se um chamador esquecer o gate, restringir é errar para o lado seguro.
+ *
+ * `DISCIPULADOR` **não** aparece aqui nem em lista de restritos porque nunca
+ * existiu no enum `Cargo` do schema, embora a matriz de RBAC o liste como um
+ * dos perfis. Antes havia três ramos `user.cargo === "DISCIPULADOR"` no
+ * projeto, todos mortos — a comparação jamais podia ser verdadeira, e o escopo
+ * restrito de discipulador que o código afirmava aplicar não existia. O
+ * mecanismo real é a flag `Membro.isDiscipulador`, que é **capacidade e não
+ * cargo**: um ADMIN pode discipular pessoas sem ter o acesso restringido.
  */
-const CARGOS_COM_ESCOPO_RESTRITO: readonly string[] = [
-  "DISCIPULADOR",
-  "LIDER_MINISTERIO",
+const CARGOS_SEM_RESTRICAO: readonly string[] = [
+  "ADMIN",
+  "PASTOR",
+  "SECRETARIO",
+  "FINANCEIRO",
 ];
 
 /**
  * Filtro de escopo de membros para o usuário informado.
  *
- * **Fonte única** do escopo, consumida por `listMembros` e por
+ * **Fonte única** do escopo, consumida por `listMembros`, `getMembroById` e
  * `buscarMembrosParaAutocomplete`. Antes a regra estava escrita em `listMembros`
  * e `getMembroById`, mas **não** na busca de `/api/search`, que por isso
  * devolvia a igreja inteira a qualquer sessão.
  *
+ * Para quem é restrito, o escopo é a **união** de três conjuntos: a si mesmo,
+ * seus discípulos e os membros dos ministérios que lidera. A matriz de RBAC
+ * previa só o terceiro e o código aplicava só o segundo, então um líder que não
+ * discipulasse ninguém abria a lista vazia — e a tela não explicava por quê.
+ *
  * @param {SessionUser} user - Usuário autenticado.
- * @returns Filtro Prisma vazio para cargos amplos, ou restrito aos discípulos.
+ * @returns Filtro Prisma vazio para cargos amplos, ou a união acima.
  * @example
  *   const where = { ...escopoDeMembros(user), tipo: "VISITANTE" };
  */
 export function escopoDeMembros(user: SessionUser): Prisma.MembroWhereInput {
-  if (user.cargo && CARGOS_COM_ESCOPO_RESTRITO.includes(user.cargo)) {
-    return { discipuladorId: user.id };
+  if (user.cargo && CARGOS_SEM_RESTRICAO.includes(user.cargo)) {
+    return {};
   }
-  return {};
+
+  const alternativas: Prisma.MembroWhereInput[] = [
+    { id: user.id },
+    { discipuladorId: user.id },
+  ];
+
+  if (user.ministeriosLiderados.length > 0) {
+    alternativas.push({
+      ministerios: {
+        some: { ministerioId: { in: user.ministeriosLiderados } },
+      },
+    });
+  }
+
+  return { OR: alternativas };
 }
 
 /** Resultado mínimo do autocomplete: nunca inclui contato. */
@@ -282,18 +312,18 @@ export async function getMembroById(
   id: string,
   user: SessionUser
 ): Promise<MembroSafe> {
-  const membro = await prisma.membro.findUnique({
-    where: { id },
+  // RBAC fina: reusa `escopoDeMembros` em vez de reescrever a regra. A versão
+  // anterior comparava `discipuladorId` à mão e por isso divergia da lista —
+  // um líder via o integrante do seu ministério em `listMembros` mas tomava 404
+  // ao abrir a ficha dele.
+  const membro = await prisma.membro.findFirst({
+    where: { AND: [{ id }, escopoDeMembros(user)] },
     select: MEMBRO_SAFE_SELECT,
   });
   if (!membro) {
+    // 404 também para quem existe mas está fora do escopo: um 403 confirmaria
+    // que o id é real.
     throw new NotFoundError("Membro não encontrado.");
-  }
-  // RBAC fina: DISCIPULADOR ou LIDER_MINISTERIO só pode acessar a si mesmo ou a seus discípulos
-  if (user.cargo === "DISCIPULADOR" || user.cargo === "LIDER_MINISTERIO") {
-    if (membro.id !== user.id && membro.discipuladorId !== user.id) {
-      throw new NotFoundError("Membro não encontrado.");
-    }
   }
   return membro;
 }

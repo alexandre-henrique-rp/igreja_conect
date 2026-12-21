@@ -42,7 +42,7 @@ async function makeAdmin(): Promise<SessionUser> {
   const m = await prismaTest.membro.create({
     data: { nome: "Admin", tipo: "MEMBRO_ATIVO", cargo: "ADMIN" },
   });
-  return { id: m.id, nome: "Admin", cargo: "ADMIN" };
+  return { id: m.id, nome: "Admin", cargo: "ADMIN", isDiscipulador: false, ministeriosLiderados: [] };
 }
 
 /** Item patrimoniado disponível, que é o estado de partida da baixa. */

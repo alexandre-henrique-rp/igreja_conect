@@ -10,9 +10,12 @@
  *  - `atualizarStatus` — altera status da escala
  *
  * **RBAC:**
- *  - ADMIN/PASTOR: CRUD completo em qualquer escala
+ *  - ADMIN/PASTOR/SECRETARIO: CRUD completo em qualquer escala
  *  - LIDER_MINISTERIO: CRUD apenas em escalas do seu ministério
- *  - SECRETARIO/DISCIPULADOR/FINANCEIRO: leitura apenas
+ *  - FINANCEIRO: leitura apenas
+ *
+ * `DISCIPULADOR` não aparece porque não existe no enum `Cargo`; a flag
+ * `Membro.isDiscipulador` não concede acesso a escalas.
  */
 import { prisma } from "~/db/prisma.server";
 import { NotFoundError, BusinessRuleError } from "./errors";
@@ -87,18 +90,37 @@ function assertPodeLer(user: SessionUser): void {
   }
 }
 
+/**
+ * Cargos que escrevem escalas.
+ *
+ * SECRETARIO entrou na Fase 14: a matriz de RBAC sempre lhe deu ✅ em
+ * Cultos/Escalas, mas o gate só aceitava ADMIN, PASTOR e LIDER_MINISTERIO.
+ * Montar escala é trabalho de secretaria.
+ */
+const CARGO_ESCRITA = ["ADMIN", "PASTOR", "SECRETARIO", "LIDER_MINISTERIO"] as const;
+
+/** Cargos que escrevem em qualquer ministério, sem precisar de vínculo. */
+const CARGO_ESCRITA_GLOBAL = ["ADMIN", "PASTOR", "SECRETARIO"] as const;
+
 function assertPodeEscrever(user: SessionUser): void {
-  if (!user.cargo || (user.cargo !== "ADMIN" && user.cargo !== "PASTOR" && user.cargo !== "LIDER_MINISTERIO")) {
-    throw new Response("Apenas ADMIN, PASTOR ou LIDER_MINISTERIO podem gerenciar escalas.", { status: 403 });
+  if (!user.cargo || !(CARGO_ESCRITA as readonly string[]).includes(user.cargo)) {
+    throw new Response(
+      "Apenas ADMIN, PASTOR, SECRETARIO ou LIDER_MINISTERIO podem gerenciar escalas.",
+      { status: 403 },
+    );
   }
 }
 
 /**
- * Verifica se o LIDER_MINISTERIO pertence ao ministério informado.
- * ADMIN e PASTOR são aprovados automaticamente.
+ * Verifica se o usuário pode gerenciar escalas do ministério informado.
+ *
+ * ADMIN, PASTOR e SECRETARIO são perfis da igreja inteira e passam sem vínculo.
+ * O LIDER_MINISTERIO escreve apenas no ministério ao qual pertence.
  */
 async function assertPodeGerenciarMinisterio(ministerioId: string, user: SessionUser): Promise<void> {
-  if (user.cargo === "ADMIN" || user.cargo === "PASTOR") return;
+  if (user.cargo && (CARGO_ESCRITA_GLOBAL as readonly string[]).includes(user.cargo)) {
+    return;
+  }
 
   if (user.cargo === "LIDER_MINISTERIO") {
     const vinculo = await prisma.ministerioMembro.findUnique({

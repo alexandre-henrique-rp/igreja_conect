@@ -36,7 +36,7 @@ describe("app/_index — Dashboard placeholder (S02-T10)", () => {
       loaderData: { user: SessionUser };
     }>;
     const html = renderWithRouter(Component, {
-      user: { id: "u1", nome: "Maria de Teste", cargo: "ADMIN" },
+      user: { id: "u1", nome: "Maria de Teste", cargo: "ADMIN", isDiscipulador: false, ministeriosLiderados: [] },
     });
     expect(html).toContain('data-od-id="dashboard-page"');
     // React 19 SSR injeta comentários <!-- --> entre texto e variável.
@@ -50,7 +50,7 @@ describe("app/_index — Dashboard placeholder (S02-T10)", () => {
       loaderData: { user: SessionUser; stats?: any };
     }>;
     const html = renderWithRouter(Component, {
-      user: { id: "u1", nome: "João", cargo: "PASTOR" },
+      user: { id: "u1", nome: "João", cargo: "PASTOR", isDiscipulador: false, ministeriosLiderados: [] },
       stats: {
         membrosAtivos: 10,
         visitantesMes: 2,
@@ -74,7 +74,7 @@ describe("app/_index — Dashboard placeholder (S02-T10)", () => {
       loaderData: { user: SessionUser };
     }>;
     const html = renderWithRouter(Component, {
-      user: { id: "u1", nome: "Visitante", cargo: null },
+      user: { id: "u1", nome: "Visitante", cargo: null, isDiscipulador: false, ministeriosLiderados: [] },
     });
     expect(html).toContain("Visitante");
     expect(html).toContain('data-od-id="dashboard-page"');

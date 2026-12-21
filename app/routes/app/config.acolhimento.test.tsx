@@ -61,7 +61,7 @@ beforeEach(async () => {
 async function makeAuthUser(
   cargo: string | null,
   nome = "Auth User"
-): Promise<{ id: string; nome: string; cargo: string | null }> {
+): Promise<SessionUser> {
   const m = await prismaTest.membro.create({
     data: {
       nome,
@@ -71,7 +71,7 @@ async function makeAuthUser(
       senhaHash: await hashPassword("senha-123"),
     },
   });
-  return { id: m.id, nome: m.nome, cargo };
+  return { id: m.id, nome: m.nome, cargo, isDiscipulador: false, ministeriosLiderados: [] };
 }
 
 function makeGetRequest(url: string): Request {

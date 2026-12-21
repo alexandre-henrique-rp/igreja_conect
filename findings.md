@@ -1170,3 +1170,90 @@ Com o endpoint fora, ficam sem nenhum consumidor:
 Não removi: o usuário autorizou retirar os endpoints, não a cadeia inteira. Os 25
 testes desses módulos passam e cobrem validadores corretos — o problema é que
 nada os usa.
+
+---
+
+# Fase 14 — Alinhamento com as regras de negócio
+
+Decisões do usuário: 1=c (união), 2=b (flag em vez de cargo), 3=a (SECRETARIO
+escreve escalas), 4=b (corrigir a matriz para o PASTOR).
+
+## `DISCIPULADOR` nunca existiu como cargo
+
+A matriz de RBAC anunciava "6 perfis administrativos (enum `Cargo`)". O enum tem
+5 — `DISCIPULADOR` não está lá, e o mecanismo real é a flag booleana
+`Membro.isDiscipulador`.
+
+Consequência: `user.cargo === "DISCIPULADOR"` era sempre falso. Três ramos
+mortos (`dashboard.server.ts:97`, `members.server.ts:202` e `:293`). Mais grave
+que o código morto: **o escopo restrito de discipulador não existia na prática**,
+embora dezenas de comentários pelo projeto afirmassem que existia.
+
+A flag é **capacidade, não papel**. O gate passou a ser "não tem cargo amplo"
+(ADMIN, PASTOR, SECRETARIO, FINANCEIRO), não "tem a flag" — senão um ADMIN que
+acompanha pessoas teria a lista restringida, o que seria regressão.
+
+## Matriz e código discordavam em direções opostas
+
+- **Escopo do LIDER_MINISTERIO:** a matriz previa filtro por ministério, o código
+  aplicava filtro por discipulado. Quem lidera um ministério mas não discipula
+  ninguém abria a lista de membros **vazia**, e a tela não dizia por quê. Agora é
+  a união de três conjuntos: a si mesmo, seus discípulos e os membros dos
+  ministérios que lidera.
+- **SECRETARIO em escalas:** a matriz dava ✅, o código dava só leitura — e o
+  comentário no topo do arquivo repetia a restrição, então código e comentário
+  concordavam entre si e discordavam do documento aprovado.
+- **PASTOR em estoque:** a matriz dava 👁, o código sempre teve
+  `ESTOQUE_MANAGE_CARGOS = ["ADMIN", "PASTOR", "SECRETARIO"]`. Aqui o código é
+  que estava certo: negar a edição de item a quem a matriz já habilita a aprovar
+  a requisição de compra era incoerente. Corrigida a matriz.
+
+## `ministerioLideranca` no singular não cabia no schema
+
+A nota da matriz falava em `user.ministerioLideranca`, mas a liderança mora em
+`MinisterioMembro.lider`, que é **por vínculo**: a mesma pessoa lidera N
+ministérios. `SessionUser` recebeu `ministeriosLiderados: string[]`.
+
+## `SessionUser` estava declarado duas vezes
+
+`session.types.ts` e `session.server.ts:51` declaravam o tipo de forma
+independente e idêntica. Estruturalmente iguais, o TypeScript aceitava os dois
+indistintamente — e divergiriam em silêncio no dia em que um ganhasse um campo.
+Que foi exatamente este dia. `session.server.ts` passou a reexportar.
+
+Os dois campos novos entraram como **obrigatórios** de propósito: se fossem
+opcionais, esquecer de preenchê-los daria `undefined`, que o filtro leria como
+"não lidera nada" e devolveria lista vazia sem ninguém perceber. O compilador
+apontou os ~70 pontos de construção, quase todos fábricas de teste.
+
+## Sexto caso de regra duplicada
+
+`dashboard.server.ts` reimplementava o filtro de escopo, e a cópia já divergia:
+não conhecia os ministérios liderados e carregava o mesmo ramo morto de
+`DISCIPULADOR`. Agora chama `escopoDeMembros`. Casos anteriores: escopo de
+membros (Fase 7), filtros de relatório (Fase 4), cargos de aprovação (Fase 8),
+lista de cargos na rota de requisição (Fase 8), saldo em `requisicaoCompra`
+(Fase 11).
+
+## `getMembroById` divergia da lista
+
+Comparava `discipuladorId` à mão em vez de reusar o escopo. Resultado depois da
+decisão (c): o líder veria o integrante do seu ministério em `listMembros` e
+tomaria 404 ao abrir a ficha dele. Passou a usar `findFirst` com
+`AND: [{ id }, escopoDeMembros(user)]`, o que mantém o 404 (e não 403) para quem
+existe mas está fora do escopo — um 403 confirmaria que o id é real.
+
+## Três testes declaravam o próprio `SessionUser` e cegavam o compilador
+
+`membros.$id.test.tsx`, `ministerios._index.test.tsx` e `membros._index.test.tsx`
+tinham `type SessionUser = { id, nome, cargo }` local, **sombreando** o tipo do
+projeto. Quando o tipo real ganhou os dois campos, o compilador não apontou nada
+nesses arquivos e a quebra só apareceu em runtime, dentro de `escopoDeMembros`.
+
+Outros quatro arquivos usavam shapes estruturais equivalentes (`Promise<{ id:
+string; nome: string; cargo: ... }>`) em vez de importar o tipo, com o mesmo
+efeito. Todos passaram a importar `SessionUser`.
+
+A lição é sobre o valor do campo obrigatório: ele só protege onde o tipo é de
+fato o tipo. Um alias local idêntico é um buraco silencioso no contrato, e não
+havia nada que o sinalizasse antes de a divergência existir.

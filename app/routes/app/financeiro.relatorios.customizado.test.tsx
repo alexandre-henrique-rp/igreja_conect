@@ -49,7 +49,7 @@ function routeArgs(request: Request, user: unknown) {
   } as never;
 }
 
-const admin = { id: "u-admin", nome: "Admin", cargo: "ADMIN" as const };
+const admin = { id: "u-admin", nome: "Admin", cargo: "ADMIN" as const, isDiscipulador: false, ministeriosLiderados: [] };
 
 /** Loader com a query informada. */
 function carregar(query = "") {

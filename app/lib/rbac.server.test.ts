@@ -26,7 +26,7 @@ import {
 } from "./rbac.server";
 import type { SessionUser } from "./session.server";
 
-const u = (cargo: SessionUser["cargo"]): SessionUser => ({ id: "u1", nome: "U", cargo });
+const u = (cargo: SessionUser["cargo"]): SessionUser => ({ id: "u1", nome: "U", cargo, isDiscipulador: false, ministeriosLiderados: [] });
 
 // ==================== assertCanSeeFinancials (legado, 3 perfis) ====================
 

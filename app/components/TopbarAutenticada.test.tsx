@@ -24,7 +24,7 @@ function renderTopbar(
 describe("<TopbarAutenticada />", () => {
   it("renderiza <header> sticky com border-b", () => {
     const html = renderTopbar({
-      user: { id: "u1", nome: "Maria", cargo: "ADMIN" },
+      user: { id: "u1", nome: "Maria", cargo: "ADMIN", isDiscipulador: false, ministeriosLiderados: [] },
       alertasNaoLidos: 0,
     });
     expect(html).toContain("<header");
@@ -35,7 +35,7 @@ describe("<TopbarAutenticada />", () => {
 
   it("não renderiza mais o logo: ele migrou para a Sidebar", () => {
     const html = renderTopbar({
-      user: { id: "u1", nome: "Maria", cargo: "ADMIN" },
+      user: { id: "u1", nome: "Maria", cargo: "ADMIN", isDiscipulador: false, ministeriosLiderados: [] },
       alertasNaoLidos: 0,
     });
     // O redesenho transformou a Topbar em breadcrumb + busca global
@@ -45,7 +45,7 @@ describe("<TopbarAutenticada />", () => {
 
   it("alertasNaoLidos=0: NÃO renderiza badge numérico", () => {
     const html = renderTopbar({
-      user: { id: "u1", nome: "Maria", cargo: "ADMIN" },
+      user: { id: "u1", nome: "Maria", cargo: "ADMIN", isDiscipulador: false, ministeriosLiderados: [] },
       alertasNaoLidos: 0,
     });
     // Sem badge de número (sem bg-warning com texto)
@@ -54,7 +54,7 @@ describe("<TopbarAutenticada />", () => {
 
   it("alertasNaoLidos>0: renderiza badge com número", () => {
     const html = renderTopbar({
-      user: { id: "u1", nome: "Maria", cargo: "ADMIN" },
+      user: { id: "u1", nome: "Maria", cargo: "ADMIN", isDiscipulador: false, ministeriosLiderados: [] },
       alertasNaoLidos: 3,
     });
     // O badge usa o token de perigo, não o de aviso (`:222,225`).
@@ -65,14 +65,14 @@ describe("<TopbarAutenticada />", () => {
   it("ícone de alertas tem aria-label dinâmico (com/sem contagem)", () => {
     // Com contagem: label inclui "X não lidos"
     const htmlCom = renderTopbar({
-      user: { id: "u1", nome: "Maria", cargo: "ADMIN" },
+      user: { id: "u1", nome: "Maria", cargo: "ADMIN", isDiscipulador: false, ministeriosLiderados: [] },
       alertasNaoLidos: 5,
     });
     expect(htmlCom).toContain('aria-label="Alertas (5 não lidos)"');
 
     // Sem contagem: label é apenas "Alertas"
     const htmlSem = renderTopbar({
-      user: { id: "u1", nome: "Maria", cargo: "ADMIN" },
+      user: { id: "u1", nome: "Maria", cargo: "ADMIN", isDiscipulador: false, ministeriosLiderados: [] },
       alertasNaoLidos: 0,
     });
     expect(htmlSem).toContain('aria-label="Alertas"');
@@ -80,7 +80,7 @@ describe("<TopbarAutenticada />", () => {
 
   it("mostra nome do usuário no avatar", () => {
     const html = renderTopbar({
-      user: { id: "u1", nome: "Maria de Teste", cargo: "ADMIN" },
+      user: { id: "u1", nome: "Maria de Teste", cargo: "ADMIN", isDiscipulador: false, ministeriosLiderados: [] },
       alertasNaoLidos: 0,
     });
     // O avatar mostra só o primeiro nome: `user.nome.split(" ")[0]` (`:250`).
@@ -90,7 +90,7 @@ describe("<TopbarAutenticada />", () => {
 
   it("mostra cargo quando presente", () => {
     const html = renderTopbar({
-      user: { id: "u1", nome: "João", cargo: "PASTOR" },
+      user: { id: "u1", nome: "João", cargo: "PASTOR", isDiscipulador: false, ministeriosLiderados: [] },
       alertasNaoLidos: 0,
     });
     expect(html).toContain("PASTOR");
@@ -98,7 +98,7 @@ describe("<TopbarAutenticada />", () => {
 
   it("sem cargo: mostra 'Membro' em vez do cargo", () => {
     const html = renderTopbar({
-      user: { id: "u1", nome: "Visitante", cargo: null },
+      user: { id: "u1", nome: "Visitante", cargo: null, isDiscipulador: false, ministeriosLiderados: [] },
       alertasNaoLidos: 0,
     });
     expect(html).toContain("Membro");

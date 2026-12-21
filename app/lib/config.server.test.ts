@@ -43,11 +43,11 @@ beforeEach(async () => {
 // ----------------- helpers -----------------
 
 function adminUser(): SessionUser {
-  return { id: "u-admin", nome: "Admin", cargo: "ADMIN" };
+  return { id: "u-admin", nome: "Admin", cargo: "ADMIN", isDiscipulador: false, ministeriosLiderados: [] };
 }
 
 function secretarioUser(): SessionUser {
-  return { id: "u-secretario", nome: "Secretário", cargo: "SECRETARIO" };
+  return { id: "u-secretario", nome: "Secretário", cargo: "SECRETARIO", isDiscipulador: false, ministeriosLiderados: [] };
 }
 
 async function makeMembro(nome: string, cargo?: string | null): Promise<{ id: string }> {

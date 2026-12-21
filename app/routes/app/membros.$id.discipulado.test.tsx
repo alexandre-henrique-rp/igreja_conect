@@ -39,7 +39,7 @@ beforeEach(async () => {
 // ----------------- helpers -----------------
 
 function userWith(cargo: string | null, id = "u-" + cargo): SessionUser {
-  return { id, nome: `User ${cargo}`, cargo };
+  return { id, nome: `User ${cargo}`, cargo, isDiscipulador: false, ministeriosLiderados: [] };
 }
 
 async function makeMembro(opts: { nome: string; cargo?: "LIDER_MINISTERIO" | "ADMIN" | "PASTOR" | "SECRETARIO" | "FINANCEIRO" | "LIDER_MINISTERIO" | null; discipuladorId?: string | null; isDiscipulador?: boolean }) {

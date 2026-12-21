@@ -47,12 +47,14 @@ export const sessionCookie = createCookie(SESSION_COOKIE_NAME, {
 
 /**
  * Subset de Membro que vai para a session — nunca inclui `senhaHash`.
+ *
+ * Reexportado de `session.types.ts`, que é a definição única. Antes este
+ * arquivo declarava o tipo de novo, idêntico: duas definições estruturalmente
+ * iguais que o TypeScript aceitava indistintamente, e que divergiriam em
+ * silêncio no dia em que uma ganhasse um campo.
  */
-export type SessionUser = {
-  id: string;
-  nome: string;
-  cargo: string | null;
-};
+import type { SessionUser } from "./session.types";
+export type { SessionUser };
 
 /**
  * Cria uma sessão para o membro, persistindo no DB e retornando o `sid`.
@@ -119,7 +121,8 @@ export function serializeSessionCookie(sid: string, remember: boolean): Promise<
  *
  * @description Lê cookie, busca Session+Membro, faz sliding renewal ou invalida.
  * @param {Request} request - Request do React Router (do loader/action).
- * @returns {Promise<SessionUser | null>} `{id, nome, cargo}` ou `null`.
+ * @returns {Promise<SessionUser | null>} `{id, nome, cargo, isDiscipulador,
+ *   ministeriosLiderados}` ou `null`.
  * @example
  *   const user = await getUserFromRequest(request);
  *   if (!user) throw redirect("/login");
@@ -134,7 +137,22 @@ export async function getUserFromRequest(
 
   const sess = await p.session.findUnique({
     where: { id: sid },
-    include: { membro: { select: { id: true, nome: true, cargo: true } } },
+    include: {
+      membro: {
+        select: {
+          id: true,
+          nome: true,
+          cargo: true,
+          isDiscipulador: true,
+          // Só os vínculos de liderança: alimenta o escopo de membros do
+          // LIDER_MINISTERIO sem trazer a lista inteira de ministérios.
+          ministerios: {
+            where: { lider: true },
+            select: { ministerioId: true },
+          },
+        },
+      },
+    },
   });
   if (!sess) return null;
 
@@ -155,6 +173,8 @@ export async function getUserFromRequest(
     id: sess.membro.id,
     nome: sess.membro.nome,
     cargo: sess.membro.cargo,
+    isDiscipulador: sess.membro.isDiscipulador,
+    ministeriosLiderados: sess.membro.ministerios.map((v) => v.ministerioId),
   };
 }
 

@@ -50,13 +50,13 @@ beforeEach(async () => {
 // ----------------- helpers -----------------
 
 function adminUser(): SessionUser {
-  return { id: "u-admin", nome: "Admin", cargo: "ADMIN" };
+  return { id: "u-admin", nome: "Admin", cargo: "ADMIN", isDiscipulador: false, ministeriosLiderados: [] };
 }
 function pastorUser(): SessionUser {
-  return { id: "u-pastor", nome: "Pastor", cargo: "PASTOR" };
+  return { id: "u-pastor", nome: "Pastor", cargo: "PASTOR", isDiscipulador: false, ministeriosLiderados: [] };
 }
 function discipuladorUser(id: string): SessionUser {
-  return { id, nome: "Disc", cargo: "LIDER_MINISTERIO" };
+  return { id, nome: "Disc", cargo: "LIDER_MINISTERIO", isDiscipulador: false, ministeriosLiderados: [] };
 }
 
 async function makeMembro(opts: {

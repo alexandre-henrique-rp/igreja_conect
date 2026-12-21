@@ -37,11 +37,11 @@ beforeEach(async () => {
 // ----------------- helpers -----------------
 
 function adminUser(): SessionUser {
-  return { id: "u-admin", nome: "Admin", cargo: "ADMIN" };
+  return { id: "u-admin", nome: "Admin", cargo: "ADMIN", isDiscipulador: false, ministeriosLiderados: [] };
 }
 
 function discipuladorUser(id: string): SessionUser {
-  return { id, nome: "Discipulador", cargo: "LIDER_MINISTERIO" };
+  return { id, nome: "Discipulador", cargo: "LIDER_MINISTERIO", isDiscipulador: false, ministeriosLiderados: [] };
 }
 
 async function makeMembro(
@@ -121,11 +121,7 @@ describe("dashboard.server — getDashboardData", () => {
       },
     });
 
-    const data = await getDashboardData({
-      id: admin.id,
-      nome: "Admin",
-      cargo: "ADMIN",
-    });
+    const data = await getDashboardData({ id: admin.id, nome: "Admin", cargo: "ADMIN", isDiscipulador: false, ministeriosLiderados: [] });
 
     expect(data.membrosAtivos).toBe(4); // total members in the system
     expect(data.visitantesMes).toBe(1);
@@ -168,7 +164,7 @@ describe("dashboard.server — getDashboardData", () => {
       },
     });
 
-    const data = await getDashboardData({ id: disc.id, nome: "Disc", cargo: "LIDER_MINISTERIO" });
+    const data = await getDashboardData({ id: disc.id, nome: "Disc", cargo: "LIDER_MINISTERIO", isDiscipulador: false, ministeriosLiderados: [] });
 
     expect(data.alertasNaoLidos).toBe(1);
   });

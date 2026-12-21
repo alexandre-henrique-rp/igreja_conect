@@ -43,7 +43,7 @@ beforeEach(async () => {
   await prismaTest.membro.deleteMany();
 });
 
-const admin: SessionUser = { id: "u-admin", nome: "Admin", cargo: "ADMIN" };
+const admin: SessionUser = { id: "u-admin", nome: "Admin", cargo: "ADMIN", isDiscipulador: false, ministeriosLiderados: [] };
 
 /** Cria item já arquivado, que é o pré-requisito para a exclusão. */
 async function makeItemArquivado(nome = "Cadeira") {

@@ -12,6 +12,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import { prismaTest, setupTestDb } from "../../../tests/helpers/db";
+import type { SessionUser } from "~/lib/session.types";
 import { hashPassword } from "~/lib/auth.server";
 
 // Re-importados DEPOIS de setupTestDb para usar o DB de teste.
@@ -58,7 +59,7 @@ function makePostRequest(data: Record<string, string>): Request {
 /** Helper: cria args para o action (request + context com user injetado). */
 function actionArgs(
   request: Request,
-  user: { id: string; nome: string; cargo: "ADMIN" | "PASTOR" | "SECRETARIO" | "LIDER_MINISTERIO" | "FINANCEIRO" | "LIDER_MINISTERIO" | null } | null
+  user: SessionUser | null
 ) {
   return {
     request,
@@ -72,11 +73,7 @@ function actionArgs(
   } as unknown as Parameters<typeof action>[0];
 }
 
-async function makeAuthUser(cargo: "ADMIN" | "LIDER_MINISTERIO" = "ADMIN"): Promise<{
-  id: string;
-  nome: string;
-  cargo: "ADMIN" | "LIDER_MINISTERIO";
-}> {
+async function makeAuthUser(cargo: "ADMIN" | "LIDER_MINISTERIO" = "ADMIN"): Promise<SessionUser> {
   const m = await prismaTest.membro.create({
     data: {
       nome: "Test User",
@@ -86,7 +83,13 @@ async function makeAuthUser(cargo: "ADMIN" | "LIDER_MINISTERIO" = "ADMIN"): Prom
       senhaHash: await hashPassword("senha-123"),
     },
   });
-  return { id: m.id, nome: m.nome, cargo };
+  return {
+    id: m.id,
+    nome: m.nome,
+    cargo,
+    isDiscipulador: m.isDiscipulador,
+    ministeriosLiderados: [],
+  };
 }
 
 

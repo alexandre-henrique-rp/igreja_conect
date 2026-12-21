@@ -48,7 +48,7 @@ beforeEach(async () => {
 // ----------------- helpers -----------------
 
 function user(id: string, cargo = "ADMIN"): SessionUser {
-  return { id, nome: `User ${id}`, cargo };
+  return { id, nome: `User ${id}`, cargo, isDiscipulador: false, ministeriosLiderados: [] };
 }
 
 async function makeMembro(nome: string, opts: { cargo?: string | null } = {}): Promise<{ id: string; nome: string }> {

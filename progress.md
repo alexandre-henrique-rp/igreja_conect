@@ -192,3 +192,12 @@ Respondidas durante a execução da suíte, serão aplicadas em seguida:
 - CRÍTICO: `/recuperar-senha` trocava a senha de qualquer conta com um POST.
   Autosserviço removido (decisão do usuário, opção a); redefinição passou a ser
   o fluxo de convite, já autenticado e tokenizado.
+
+## Fase 14 — Alinhamento com as regras de negócio (concluída)
+- Decisões: 1=c (união), 2=b (flag), 3=a (SECRETARIO escreve), 4=b (corrigir matriz).
+- `SessionUser` com `isDiscipulador` e `ministeriosLiderados` obrigatórios; tipo
+  deixou de ser declarado duas vezes.
+- `escopoDeMembros` virou fonte única também de `getMembroById` e do dashboard.
+- ACHADO: `DISCIPULADOR` nunca existiu no enum `Cargo` — escopo restrito de
+  discipulador não existia na prática apesar dos comentários.
+- ACHADO: 3 testes com `type SessionUser` local cegaram o compilador.

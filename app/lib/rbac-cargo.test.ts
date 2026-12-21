@@ -18,7 +18,7 @@ import { assertCanAssignCargo } from "./rbac.server";
 import type { SessionUser } from "./session.types";
 
 function user(cargo: SessionUser["cargo"], id = "u-1"): SessionUser {
-  return { id, nome: "Fulano", cargo };
+  return { id, nome: "Fulano", cargo, isDiscipulador: false, ministeriosLiderados: [] };
 }
 
 /** Extrai o status da `Response` lançada pelos helpers de RBAC. */

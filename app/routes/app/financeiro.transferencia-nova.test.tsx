@@ -24,7 +24,7 @@ describe("financeiro.transferencia-nova", () => {
   });
 
   it("loader chama assertCanTransferir com user admin", () => {
-    const adminUser = { id: "u1", nome: "Admin", cargo: "ADMIN" };
+    const adminUser = { id: "u1", nome: "Admin", cargo: "ADMIN", isDiscipulador: false, ministeriosLiderados: [] };
     mockAssertCanTransferir(adminUser);
     expect(mockAssertCanTransferir).toHaveBeenCalledWith(adminUser);
   });

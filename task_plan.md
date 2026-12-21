@@ -4,10 +4,10 @@
 Corrigir os bugs da auditoria do Igreja Conect (RR7 + Prisma + SQLite), em ordem de severidade e depois os itens de frontend/CSS, com cada fase entregando um incremento funcional e testável, escrevendo o teste que falha antes da correção (TDD).
 
 ## Next Step
-Fase 14: alinhamento com as regras de negócio. **Bloqueada** — depende de quatro decisões do usuário: escopo de LIDER_MINISTERIO (o código filtra por `discipuladorId`, a matriz diz "ministério" e `SessionUser` não tem `ministerioLideranca`), DISCIPULADOR como `Cargo` no enum, acesso de SECRETARIO a escalas e dashboard, e entrada de consumo para PASTOR.
+Fase 15: frontend e CSS. Trocar as cores literais de `CardMembro.tsx` por tokens, unificar os modais de `ministerios.$id.tsx` e `membros.novo.tsx` no `ds/Modal` (com `role="dialog"`, Escape e focus trap), remover as regras duplicadas `.empty-illustration` e `.main-area` do `app.css`, e confirmar `sidebarCollapsed` em `app.tsx` versus `Sidebar.tsx` antes de mexer.
 
 ## Current Phase
-Phase 14
+Phase 15
 
 ## Phases
 
@@ -202,13 +202,18 @@ Phase 14
 
 
 ### Phase 14: Alinhamento com regras de negócio (M1, M2, M5, M6, M13, M14, B2)
-- [ ] Decidir matriz x código para escopo de LIDER (exige `ministerioLideranca` na sessão)
-- [ ] Decidir DISCIPULADOR como Cargo
-- [ ] Decidir acesso de SECRETARIO a escalas e dashboard
-- [ ] Decidir entrada de consumo para PASTOR
-- [ ] Requer decisão do usuário antes de codificar
-- [ ] Demo: testes da matriz passam
-- **Status:** pending
+- [x] Decisões do usuário: 1=c (união), 2=b (flag em vez de cargo), 3=a (SECRETARIO escreve), 4=b (corrigir a matriz)
+- [x] `SessionUser` ganhou `isDiscipulador` e `ministeriosLiderados`, obrigatórios; `session.server.ts` passou a reexportar de `session.types.ts` em vez de declarar o tipo de novo
+- [x] `escopoDeMembros` virou união de si mesmo + discípulos + membros dos ministérios liderados, e falha fechada para cargo nulo
+- [x] ACHADO: `DISCIPULADOR` nunca existiu no enum `Cargo` — 3 ramos mortos, e o escopo restrito de discipulador não existia na prática
+- [x] `getMembroById` passou a reusar `escopoDeMembros` (antes divergia da lista)
+- [x] `dashboard.server.ts` passou a reusar `escopoDeMembros` (sexto caso de regra duplicada)
+- [x] SECRETARIO escreve escalas e passa sem vínculo de ministério, como ADMIN e PASTOR
+- [x] Matriz corrigida: 5 perfis (não 6), PASTOR ✅ em estoque, nota de escopo reescrita
+- [x] ACHADO: 3 testes declaravam `type SessionUser` local, sombreando o tipo e cegando o compilador — quebraram só em runtime
+- [x] Testes: 14 de escopo de membros + 6 de RBAC de escalas; 7 arquivos passaram a importar o tipo real
+- [x] Demo: `npm test` verde
+- **Status:** complete
 
 
 ### Phase 15: Frontend e CSS (médio e baixo)

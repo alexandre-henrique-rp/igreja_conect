@@ -10,6 +10,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import { prismaTest, setupTestDb } from "../../../tests/helpers/db";
+import type { SessionUser } from "~/lib/session.types";
 import { hashPassword } from "~/lib/auth.server";
 
 let cleanup: () => Promise<void>;
@@ -60,7 +61,7 @@ type Cargo = "ADMIN" | "PASTOR" | "SECRETARIO" | "LIDER_MINISTERIO" | "FINANCEIR
 
 function args(
   request: Request,
-  user: { id: string; nome: string; cargo: Cargo | null },
+  user: SessionUser,
   params: Record<string, string> = {}
 ) {
   return {
@@ -91,9 +92,7 @@ async function makeMembro(opts: {
   return { id: m.id };
 }
 
-async function makeAuthUser(cargo: Cargo = "ADMIN"): Promise<{
-  id: string; nome: string; cargo: Cargo;
-}> {
+async function makeAuthUser(cargo: Cargo = "ADMIN"): Promise<SessionUser> {
   const m = await prismaTest.membro.create({
     data: {
       nome: "Auth User",
@@ -103,7 +102,13 @@ async function makeAuthUser(cargo: Cargo = "ADMIN"): Promise<{
       senhaHash: await hashPassword("senha-123"),
     },
   });
-  return { id: m.id, nome: m.nome, cargo };
+  return {
+    id: m.id,
+    nome: m.nome,
+    cargo,
+    isDiscipulador: m.isDiscipulador,
+    ministeriosLiderados: [],
+  };
 }
 
 /**
@@ -170,7 +175,17 @@ describe("membros.$id.editar — action (S02-T08)", () => {
     const request = makePostRequest({ nome: "Filho Atualizado" });
 
     const res = await action(
-      args(request, { id: disc.id, nome: "Disc", cargo: "LIDER_MINISTERIO" }, { id: filho.id })
+      args(
+        request,
+        {
+          id: disc.id,
+          nome: "Disc",
+          cargo: "LIDER_MINISTERIO",
+          isDiscipulador: true,
+          ministeriosLiderados: [],
+        },
+        { id: filho.id },
+      )
     );
     expect((res as Response).status).toBe(302);
 

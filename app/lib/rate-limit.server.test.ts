@@ -69,8 +69,8 @@ describe("rate-limit.server — unblockIP", () => {
     vi.mocked(prisma.auditLog.create).mockClear();
   });
 
-  const admin = { id: "u-1", nome: "Admin", cargo: "ADMIN" as const };
-  const nonAdmin = { id: "u-2", nome: "X", cargo: "SECRETARIO" as const };
+  const admin = { id: "u-1", nome: "Admin", cargo: "ADMIN" as const, isDiscipulador: false, ministeriosLiderados: [] };
+  const nonAdmin = { id: "u-2", nome: "X", cargo: "SECRETARIO" as const, isDiscipulador: false, ministeriosLiderados: [] };
 
   it("desbloqueia IP bloqueado", () => {
     for (let i = 0; i < 3; i++) checkRateLimit("10.0.0.1", "fail");

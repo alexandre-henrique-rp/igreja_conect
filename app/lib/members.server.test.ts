@@ -77,19 +77,19 @@ beforeEach(async () => {
 // ----------------- helpers -----------------
 
 function adminUser(): SessionUser {
-  return { id: "u-admin", nome: "Admin", cargo: "ADMIN" };
+  return { id: "u-admin", nome: "Admin", cargo: "ADMIN", isDiscipulador: false, ministeriosLiderados: [] };
 }
 function pastorUser(): SessionUser {
-  return { id: "u-pastor", nome: "Pastor", cargo: "PASTOR" };
+  return { id: "u-pastor", nome: "Pastor", cargo: "PASTOR", isDiscipulador: false, ministeriosLiderados: [] };
 }
 function secretarioUser(): SessionUser {
-  return { id: "u-secretario", nome: "Secretário", cargo: "SECRETARIO" };
+  return { id: "u-secretario", nome: "Secretário", cargo: "SECRETARIO", isDiscipulador: false, ministeriosLiderados: [] };
 }
 function discipuladorUser(): SessionUser {
-  return { id: "u-disc", nome: "Discipulador", cargo: "LIDER_MINISTERIO" };
+  return { id: "u-disc", nome: "Discipulador", cargo: "LIDER_MINISTERIO", isDiscipulador: false, ministeriosLiderados: [] };
 }
 function liderUser(): SessionUser {
-  return { id: "u-lider", nome: "Líder", cargo: "LIDER_MINISTERIO" };
+  return { id: "u-lider", nome: "Líder", cargo: "LIDER_MINISTERIO", isDiscipulador: false, ministeriosLiderados: [] };
 }
 
 async function makeMembro(opts: {
@@ -178,7 +178,7 @@ describe("members.server — listMembros", () => {
     expect(res.total).toBe(15);
   });
 
-  it("RBAC fina: DISCIPULADOR vê APENAS seus discípulos", async () => {
+  it("RBAC fina: LIDER_MINISTERIO vê seus discípulos e a si mesmo, e nada além", async () => {
     const disc = await makeMembro({ nome: "Discipulador X", cargo: "LIDER_MINISTERIO" });
     await makeMembro({ nome: "Discípulo A", discipuladorId: disc.id });
     await makeMembro({ nome: "Discípulo B", discipuladorId: disc.id });
@@ -186,10 +186,16 @@ describe("members.server — listMembros", () => {
 
     const res = await listMembros(
       {},
-      { id: disc.id, nome: "Discipulador X", cargo: "LIDER_MINISTERIO" }
+      { id: disc.id, nome: "Discipulador X", cargo: "LIDER_MINISTERIO", isDiscipulador: false, ministeriosLiderados: [] }
     );
-    expect(res.items.length).toBe(2);
-    expect(res.items.every((m) => m.discipuladorId === disc.id)).toBe(true);
+    // O próprio usuário entra no escopo desde a Fase 14 (decisão 1c): antes o
+    // filtro era só `discipuladorId`, então quem não discipulasse ninguém abria
+    // a lista vazia. "Outro Sem Vínculo" continua de fora.
+    expect(res.items.map((m) => m.nome).sort()).toEqual([
+      "Discipulador X",
+      "Discípulo A",
+      "Discípulo B",
+    ]);
   });
 
   it("RBAC fina: DISCIPULADOR com filtro tipo — escopo continua restrito", async () => {
@@ -199,7 +205,7 @@ describe("members.server — listMembros", () => {
 
     const res = await listMembros(
       { tipo: "MEMBRO_ATIVO" },
-      { id: disc.id, nome: "Discipulador Y", cargo: "LIDER_MINISTERIO" }
+      { id: disc.id, nome: "Discipulador Y", cargo: "LIDER_MINISTERIO", isDiscipulador: false, ministeriosLiderados: [] }
     );
     expect(res.items.length).toBe(1);
     expect(res.items[0].nome).toBe("Discípulo M");
@@ -222,22 +228,14 @@ describe("members.server — getMembroById", () => {
 
   it("DISCIPULADOR: pode ver seu próprio registro", async () => {
     const disc = await makeMembro({ nome: "Eu", cargo: "LIDER_MINISTERIO" });
-    const found = await getMembroById(disc.id, {
-      id: disc.id,
-      nome: "Eu",
-      cargo: "LIDER_MINISTERIO",
-    });
+    const found = await getMembroById(disc.id, { id: disc.id, nome: "Eu", cargo: "LIDER_MINISTERIO", isDiscipulador: false, ministeriosLiderados: [] });
     expect(found.id).toBe(disc.id);
   });
 
   it("DISCIPULADOR: pode ver discípulo vinculado", async () => {
     const disc = await makeMembro({ nome: "Disc", cargo: "LIDER_MINISTERIO" });
     const filho = await makeMembro({ nome: "Filho", discipuladorId: disc.id });
-    const found = await getMembroById(filho.id, {
-      id: disc.id,
-      nome: "Disc",
-      cargo: "LIDER_MINISTERIO",
-    });
+    const found = await getMembroById(filho.id, { id: disc.id, nome: "Disc", cargo: "LIDER_MINISTERIO", isDiscipulador: false, ministeriosLiderados: [] });
     expect(found.id).toBe(filho.id);
   });
 
@@ -391,7 +389,7 @@ describe("members.server — createMembro", () => {
     await expect(
       createMembro(
         { nome: "Qualquer", tipo: "VISITANTE" },
-        { id: "u-anon", nome: "Anônimo", cargo: null }
+        { id: "u-anon", nome: "Anônimo", cargo: null, isDiscipulador: false, ministeriosLiderados: [] }
       )
     ).rejects.toThrow();
   });
@@ -400,7 +398,7 @@ describe("members.server — createMembro", () => {
     const disc = await makeMembro({ nome: "Disc", cargo: "LIDER_MINISTERIO" });
     const created = await createMembro(
       { nome: "Discípulo Novo", tipo: "VISITANTE" },
-      { id: disc.id, nome: "Disc", cargo: "LIDER_MINISTERIO" }
+      { id: disc.id, nome: "Disc", cargo: "LIDER_MINISTERIO", isDiscipulador: false, ministeriosLiderados: [] }
     );
     expect(created.nome).toBe("Discípulo Novo");
   });
@@ -426,7 +424,7 @@ describe("members.server — updateMembro", () => {
     const updated = await updateMembro(
       filho.id,
       { nome: "Filho Atualizado" },
-      { id: disc.id, nome: "Disc", cargo: "LIDER_MINISTERIO" }
+      { id: disc.id, nome: "Disc", cargo: "LIDER_MINISTERIO", isDiscipulador: false, ministeriosLiderados: [] }
     );
     expect(updated.nome).toBe("Filho Atualizado");
   });
@@ -527,11 +525,7 @@ describe("members.server — promoverTipo (RN-MEM-06)", () => {
       tipo: "VISITANTE",
       discipuladorId: disc.id,
     });
-    const updated = await promoverTipo(m.id, "CONGREGADO", {
-      id: disc.id,
-      nome: "Disc Master",
-      cargo: "LIDER_MINISTERIO",
-    });
+    const updated = await promoverTipo(m.id, "CONGREGADO", { id: disc.id, nome: "Disc Master", cargo: "LIDER_MINISTERIO", isDiscipulador: false, ministeriosLiderados: [] });
     expect(updated.tipo).toBe("CONGREGADO");
   });
 
@@ -614,7 +608,7 @@ describe("members.server — escalonamento de privilégio via cargo", () => {
     // próprio id, e getUserFromRequest relê o cargo do banco na requisição
     // seguinte, então o usuário voltava como ADMIN.
     const eu = await makeMembro({ nome: "Secretário", cargo: "SECRETARIO" });
-    const comoEu: SessionUser = { id: eu.id, nome: "Secretário", cargo: "SECRETARIO" };
+    const comoEu: SessionUser = { id: eu.id, nome: "Secretário", cargo: "SECRETARIO", isDiscipulador: false, ministeriosLiderados: [] };
 
     expect(await statusDe(() => updateMembro(eu.id, { cargo: "ADMIN" }, comoEu))).toBe(403);
 
@@ -657,7 +651,7 @@ describe("members.server — escalonamento de privilégio via cargo", () => {
   it("nem o ADMIN altera o próprio cargo", async () => {
     // Evita rebaixamento acidental que deixe a instalação sem administrador.
     const eu = await makeMembro({ nome: "Admin", cargo: "ADMIN" });
-    const comoEu: SessionUser = { id: eu.id, nome: "Admin", cargo: "ADMIN" };
+    const comoEu: SessionUser = { id: eu.id, nome: "Admin", cargo: "ADMIN", isDiscipulador: false, ministeriosLiderados: [] };
     expect(await statusDe(() => updateMembro(eu.id, { cargo: "PASTOR" }, comoEu))).toBe(403);
   });
 

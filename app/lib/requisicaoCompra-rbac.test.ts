@@ -48,7 +48,7 @@ beforeEach(async () => {
 });
 
 function como(cargo: SessionUser["cargo"], id: string): SessionUser {
-  return { id, nome: "Autor", cargo };
+  return { id, nome: "Autor", cargo, isDiscipulador: false, ministeriosLiderados: [] };
 }
 
 async function makeMembro(nome: string) {

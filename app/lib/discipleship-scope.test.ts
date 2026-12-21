@@ -54,7 +54,7 @@ async function makeMembro(opts: {
 }
 
 function comoUsuario(id: string, cargo: SessionUser["cargo"]): SessionUser {
-  return { id, nome: "Autor", cargo };
+  return { id, nome: "Autor", cargo, isDiscipulador: false, ministeriosLiderados: [] };
 }
 
 describe("assignDisciple — escopo por discipulador", () => {

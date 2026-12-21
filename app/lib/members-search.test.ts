@@ -43,7 +43,7 @@ async function makeMembro(nome: string, discipuladorId?: string | null) {
 }
 
 function comoUsuario(cargo: SessionUser["cargo"], id = "u-1"): SessionUser {
-  return { id, nome: "Autor", cargo };
+  return { id, nome: "Autor", cargo, isDiscipulador: false, ministeriosLiderados: [] };
 }
 
 /** Lê o status da Response lançada pelo RBAC. */
@@ -72,7 +72,7 @@ describe("buscarMembrosParaAutocomplete — exige cargo", () => {
 });
 
 describe("buscarMembrosParaAutocomplete — escopo", () => {
-  it("LIDER_MINISTERIO vê apenas os próprios discípulos", async () => {
+  it("LIDER_MINISTERIO vê os próprios discípulos e a si mesmo", async () => {
     const lider = await makeMembro("Líder");
     await makeMembro("Discípulo Meu", lider.id);
     await makeMembro("Alheio Dele");
@@ -81,7 +81,8 @@ describe("buscarMembrosParaAutocomplete — escopo", () => {
       "",
       comoUsuario("LIDER_MINISTERIO", lider.id),
     );
-    expect(r.map((m) => m.nome)).toEqual(["Discípulo Meu"]);
+    // O próprio usuário entra no escopo desde a Fase 14 (decisão 1c).
+    expect(r.map((m) => m.nome).sort()).toEqual(["Discípulo Meu", "Líder"]);
   });
 
   it("LIDER_MINISTERIO não alcança membro fora do escopo nem buscando pelo nome", async () => {

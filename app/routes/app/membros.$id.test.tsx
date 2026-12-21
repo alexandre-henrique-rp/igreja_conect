@@ -32,7 +32,14 @@ type Cargo =
   | "FINANCEIRO"
   | "LIDER_MINISTERIO";
 
-type SessionUser = { id: string; nome: string; cargo: Cargo | null };
+/**
+ * O tipo real vem de `~/lib/session.types`. Este arquivo declarava um alias
+ * local `{ id, nome, cargo }`, que **sombreava** o tipo do projeto: quando
+ * `SessionUser` ganhou `isDiscipulador` e `ministeriosLiderados` na Fase 14, o
+ * compilador não apontou nada aqui e os testes só quebraram em runtime, dentro
+ * de `escopoDeMembros`. Importar é o que mantém o compilador útil.
+ */
+import type { SessionUser } from "~/lib/session.types";
 
 type Membro = {
   id: string;
@@ -67,7 +74,7 @@ type LoaderData = {
   discipulador: { id: string; nome: string } | null;
   discipulos: { id: string; nome: string }[];
   ministerios: { id: string; nome: string }[];
-  user: { id: string; nome: string; cargo: string | null };
+  user: SessionUser;
 };
 
 let cleanup: () => Promise<void>;
@@ -145,7 +152,7 @@ function args(
 async function makeAuthUser(
   cargo: Cargo,
   nome = "Auth User"
-): Promise<{ id: string; nome: string; cargo: Cargo }> {
+): Promise<SessionUser> {
   const m = await prismaTest.membro.create({
     data: {
       nome,
@@ -155,7 +162,13 @@ async function makeAuthUser(
       senhaHash: await hashPassword("senha-123"),
     },
   });
-  return { id: m.id, nome: m.nome, cargo };
+  return {
+    id: m.id,
+    nome: m.nome,
+    cargo,
+    isDiscipulador: m.isDiscipulador,
+    ministeriosLiderados: [],
+  };
 }
 
 async function makeMembro(
@@ -353,7 +366,7 @@ function makeLoaderData(overrides: Record<string, unknown> = {}) {
     discipulador: null,
     discipulos: [],
     ministerios: [],
-    user: { id: "u1", nome: "Auth", cargo: "ADMIN" as const },
+    user: { id: "u1", nome: "Auth", cargo: "ADMIN" as const, isDiscipulador: false, ministeriosLiderados: [] },
     ...overrides,
   };
 }
@@ -400,7 +413,7 @@ describe("membros.$id — render (S02-T07 + S03-T07)", () => {
               canDelete: false,
               canPromover: false,
               canSeeFinancials: false,
-              user: { id: "u1", nome: "Auth", cargo: "SECRETARIO" },
+              user: { id: "u1", nome: "Auth", cargo: "SECRETARIO", isDiscipulador: false, ministeriosLiderados: [] },
             }) as unknown as LoaderData}
           />
         ),
@@ -424,7 +437,7 @@ describe("membros.$id — render (S02-T07 + S03-T07)", () => {
           <DefaultComponent
             loaderData={makeLoaderData({
               canSeeFinancials: false,
-              user: { id: "u1", nome: "Auth", cargo: "LIDER_MINISTERIO" },
+              user: { id: "u1", nome: "Auth", cargo: "LIDER_MINISTERIO", isDiscipulador: false, ministeriosLiderados: [] },
             }) as unknown as LoaderData}
           />
         ),
@@ -446,7 +459,7 @@ describe("membros.$id — render (S02-T07 + S03-T07)", () => {
             loaderData={makeLoaderData({
               activeTab: "dados",
               canSeeFinancials: false,
-              user: { id: "u1", nome: "Auth", cargo: "SECRETARIO" },
+              user: { id: "u1", nome: "Auth", cargo: "SECRETARIO", isDiscipulador: false, ministeriosLiderados: [] },
             }) as unknown as LoaderData}
           />
         ),
