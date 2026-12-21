@@ -121,7 +121,8 @@ export type ListMembrosResult = {
  * Normaliza string de busca: trim, slice 100 chars (anti-DoS).
  * NÃO remove acentos aqui — query usa `contains` do Prisma (SQLite
  * não tem unaccent nativo, mas `contains` é case-insensitive por
- * default em SQLite; lowercase resolve case, acentos ficam literais).
+ * default em SQLite para ASCII; acentuados comparam literalmente, por isso o
+ * termo NÃO é rebaixado para minúsculas).
  */
 function normalizeQ(q: string | undefined): string | undefined {
   if (!q) return undefined;
@@ -151,16 +152,19 @@ export async function listMembros(
   const skip = (page - 1) * pageSize;
 
   // RBAC fina: DISCIPULADOR ou LIDER_MINISTERIO lista apenas seus discípulos, outros cargos podem filtrar
-  const where: Prisma.MembroWhereInput = {};
-  if (user.cargo === "DISCIPULADOR" || user.cargo === "LIDER_MINISTERIO") {
-    where.discipuladorId = user.id;
-  } else if (filter.discipuladorId) {
+  const where: Prisma.MembroWhereInput = { ...escopoDeMembros(user) };
+  if (!where.discipuladorId && filter.discipuladorId) {
     where.discipuladorId = filter.discipuladorId;
   }
   if (filter.tipo) where.tipo = filter.tipo;
   if (filter.isDiscipulador !== undefined) where.isDiscipulador = filter.isDiscipulador;
   if (q) {
-    where.nome = { contains: q.toLowerCase() };
+    // Sem `toLowerCase()`: o `LIKE` do better-sqlite3 dobra o caso apenas para
+    // ASCII. Rebaixar o termo transformava "Érica" em "érica", que não casa com
+    // "ÉRICA" gravado — então buscar um nome acentuado em maiúsculas devolvia
+    // zero. Mantendo o termo original, as letras ASCII ainda dobram e as
+    // acentuadas comparam literalmente.
+    where.nome = { contains: q };
   }
   if (filter.ministerioId) {
     where.ministerios = { some: { ministerioId: filter.ministerioId } };
@@ -185,6 +189,82 @@ export async function listMembros(
   ]);
 
   return { items, total, page, pageSize };
+}
+
+/**
+ * Cargos cujo acesso a membros é restrito aos próprios discípulos.
+ *
+ * `DISCIPULADOR` está na matriz de RBAC mas não no enum `Cargo` do schema, então
+ * hoje o ramo só é exercido por `LIDER_MINISTERIO`. Mantido para quando o cargo
+ * existir de fato (ver pendência de alinhamento da matriz).
+ */
+const CARGOS_COM_ESCOPO_RESTRITO: readonly string[] = [
+  "DISCIPULADOR",
+  "LIDER_MINISTERIO",
+];
+
+/**
+ * Filtro de escopo de membros para o usuário informado.
+ *
+ * **Fonte única** do escopo, consumida por `listMembros` e por
+ * `buscarMembrosParaAutocomplete`. Antes a regra estava escrita em `listMembros`
+ * e `getMembroById`, mas **não** na busca de `/api/search`, que por isso
+ * devolvia a igreja inteira a qualquer sessão.
+ *
+ * @param {SessionUser} user - Usuário autenticado.
+ * @returns Filtro Prisma vazio para cargos amplos, ou restrito aos discípulos.
+ * @example
+ *   const where = { ...escopoDeMembros(user), tipo: "VISITANTE" };
+ */
+export function escopoDeMembros(user: SessionUser): Prisma.MembroWhereInput {
+  if (user.cargo && CARGOS_COM_ESCOPO_RESTRITO.includes(user.cargo)) {
+    return { discipuladorId: user.id };
+  }
+  return {};
+}
+
+/** Resultado mínimo do autocomplete: nunca inclui contato. */
+export type MembroAutocomplete = {
+  id: string;
+  nome: string;
+  tipo: string;
+};
+
+/**
+ * Busca membros para autocomplete, respeitando cargo e escopo.
+ *
+ * Usada por `GET /api/search?type=members`, que antes consultava o Prisma
+ * direto, sem escopo e sem exigir cargo: qualquer sessão válida, mesmo de um
+ * membro sem cargo, enumerava o cadastro variando o termo de busca.
+ *
+ * @param {string} q - Termo de busca por nome. Vazio devolve os primeiros.
+ * @param {SessionUser} user - Usuário autenticado.
+ * @param {number} [limite=10] - Teto de resultados.
+ * @returns {Promise<MembroAutocomplete[]>} Apenas `id`, `nome` e `tipo`.
+ * @throws {Response} 403 se o usuário não tem cargo administrativo.
+ * @example
+ *   const sugestoes = await buscarMembrosParaAutocomplete("mar", user);
+ */
+export async function buscarMembrosParaAutocomplete(
+  q: string,
+  user: SessionUser,
+  limite = 10,
+): Promise<MembroAutocomplete[]> {
+  assertCanWriteMembers(user);
+
+  const termo = q.trim();
+  const where: Prisma.MembroWhereInput = {
+    ...escopoDeMembros(user),
+    ...(termo ? { nome: { contains: termo } } : {}),
+  };
+
+  return prisma.membro.findMany({
+    where,
+    // Seleção mínima: email e telefone não têm uso em autocomplete e são PII.
+    select: { id: true, nome: true, tipo: true },
+    take: limite,
+    orderBy: { nome: "asc" },
+  });
 }
 
 /**
