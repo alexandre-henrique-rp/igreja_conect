@@ -108,27 +108,51 @@ export async function validarConvite(
 /**
  * Marca um token como usado e define a senha do membro.
  *
+ * **Uso único é garantido aqui, não no chamador.** A versão anterior buscava o
+ * token selecionando só `id` e `membroId`, sem olhar `usedAt` nem `expiresAt`, e
+ * gravava incondicionalmente. A checagem vivia apenas em `validarConvite`,
+ * chamado antes pela action, então a janela entre validar e usar permitia que
+ * duas submissões simultâneas definissem a senha — e um token já consumido
+ * voltava a funcionar se `usarConvite` fosse chamado direto.
+ *
+ * Agora o consumo é um `updateMany` condicional: só vence quem encontrar
+ * `usedAt: null` e prazo válido. A ordem importa — o token é consumido primeiro
+ * e a senha é gravada depois, tudo na mesma transação, então uma falha ao
+ * gravar a senha desfaz também o consumo.
+ *
  * @param token - Token UUID.
  * @param senha - Senha em texto puro (será hasheada).
+ * @throws {Error} Se o convite não existe, expirou ou já foi usado.
  */
 export async function usarConvite(token: string, senha: string): Promise<void> {
-  const convite = await prisma.conviteToken.findUnique({
-    where: { token },
-    select: { id: true, membroId: true },
-  });
-
-  if (!convite) throw new Error("Convite não encontrado.");
-
+  // Hash fora da transação: bcrypt é deliberadamente lento e não deve manter a
+  // transação aberta.
   const senhaHash = await hashPassword(senha);
 
-  await prisma.$transaction([
-    prisma.membro.update({
+  await prisma.$transaction(async (tx) => {
+    const { count } = await tx.conviteToken.updateMany({
+      where: { token, usedAt: null, expiresAt: { gt: new Date() } },
+      data: { usedAt: new Date() },
+    });
+
+    if (count === 0) {
+      throw new Error("Convite inválido, expirado ou já utilizado.");
+    }
+
+    const convite = await tx.conviteToken.findFirst({
+      where: { token },
+      select: { membroId: true },
+    });
+
+    if (!convite) {
+      // Inalcançável: o updateMany acima já encontrou a linha. Checado para não
+      // depender de non-null assertion.
+      throw new Error("Convite não encontrado.");
+    }
+
+    await tx.membro.update({
       where: { id: convite.membroId },
       data: { senhaHash },
-    }),
-    prisma.conviteToken.update({
-      where: { id: convite.id },
-      data: { usedAt: new Date() },
-    }),
-  ]);
+    });
+  });
 }
