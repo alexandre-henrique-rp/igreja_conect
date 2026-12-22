@@ -2,18 +2,14 @@ import { Link } from "react-router";
 import { Button, EmptyState } from "~/components/ds";
 import { listarEventos } from "~/lib/eventos.server";
 import { userContext } from "~/lib/user-context";
+import { formatInstantDateBR, formatInstantTimeBR } from "~/lib/date";
 import type { Route } from "./+types/eventos._index";
 
-function formatDate(d: Date): string {
-  const dia = String(d.getDate()).padStart(2, "0");
-  const mes = String(d.getMonth() + 1).padStart(2, "0");
-  const ano = d.getFullYear();
-  return `${dia}/${mes}/${ano}`;
-}
-
-function formatTime(d: Date): string {
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-}
+// Início do evento é um instante: data e hora exibidas em São Paulo. Os
+// getters locais davam um valor no SSR (servidor em UTC) e outro depois da
+// hidratação (navegador em −03), e o dia mudava perto da meia-noite.
+const formatDate = formatInstantDateBR;
+const formatTime = formatInstantTimeBR;
 
 export function meta(_args: Route.MetaArgs) {
   return [{ title: "Eventos · Igreja Conect" }];

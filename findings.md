@@ -1647,3 +1647,21 @@ dividem o objeto físico; os novos não.
 
 **Deploy**: a imagem passa a rodar `node server.mjs` e define
 `TRUST_PROXY_HOPS=1`. Com proxy, publicar o Node só na rede interna.
+
+---
+
+# Fase 21 — Datas (corrigido)
+
+- Evento, patrimônio, escalas e mais três telas que a auditoria não listou mas
+  a guarda nova achou: dados pessoais (conversão e batismo), ficha do membro e
+  detalhe do lançamento mostravam data de calendário um dia atrás.
+- Migração `20261222120000` converte só os padrões exatos que o código antigo
+  gerava em −03 (03:00:00.000Z e 02:59:59.000Z); o banco de dev não tinha
+  linhas nessas tabelas.
+- **Ressalva de dados:** eventos já gravados em produção ficaram no fuso do
+  processo antigo. Se o container rodava em UTC, os horários estão 3 h
+  adiantados; não corrigi às cegas porque não sei em que fuso cada registro foi
+  criado.
+- A guarda de convenção agora vigia cinco padrões. A dívida restante (27
+  arquivos, a maioria `toLocaleDateString` sem fuso em instantes) está listada
+  por padrão e só pode encolher.

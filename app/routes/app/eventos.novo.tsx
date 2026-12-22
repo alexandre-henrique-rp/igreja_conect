@@ -7,6 +7,7 @@ import { Form, Link, useNavigation, redirect, data } from "react-router";
 import type { Route } from "./+types/eventos.novo";
 import { escopoDeMembros } from "~/lib/members.server";
 import { userContext } from "~/lib/user-context";
+import { instanteEmSaoPaulo } from "~/lib/date";
 import { assertPodeEscreverEventos, criarEvento } from "~/lib/eventos.server";
 import type { CriarEventoInput } from "~/lib/eventos.server";
 import { prisma } from "~/db/prisma.server";
@@ -18,12 +19,36 @@ const eventoSchema = z.object({
   descricao: z.string().optional(),
   tipo: z.enum(["ESPECIAL", "CAMPANHA", "CONFRATERNIZACAO", "RETIRO", "OUTRO"]),
   status: z.enum(["RASCUNHO", "PUBLICADO", "REALIZADO", "CANCELADO"]),
-  dataInicio: z.string().min(1, "Data de início é obrigatória"),
-  horaInicio: z.string().min(1, "Horário de início é obrigatório"),
+  dataInicio: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data de início é obrigatória"),
+  horaInicio: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Horário de início é obrigatório"),
   dataFim: z.string().optional(),
   horaFim: z.string().optional(),
   local: z.string().optional(),
   responsavelId: z.string().optional(),
+}).superRefine((v, ctx) => {
+  // Fim é opcional, mas vem completo ou não vem. Antes uma `dataFim` sem
+  // `horaFim` era descartada sem aviso: o retiro de três dias virava de um.
+  const temData = Boolean(v.dataFim);
+  const temHora = Boolean(v.horaFim);
+  if (temData !== temHora) {
+    ctx.addIssue({
+      code: "custom",
+      path: [temData ? "horaFim" : "dataFim"],
+      message: "Informe data e horário de término, ou nenhum dos dois.",
+    });
+    return;
+  }
+  if (temData && temHora) {
+    try {
+      const inicio = instanteEmSaoPaulo(v.dataInicio, v.horaInicio);
+      const fim = instanteEmSaoPaulo(v.dataFim!, v.horaFim!);
+      if (fim < inicio) {
+        ctx.addIssue({ code: "custom", path: ["dataFim"], message: "O término não pode ser antes do início." });
+      }
+    } catch {
+      ctx.addIssue({ code: "custom", path: ["dataFim"], message: "Data ou horário de término inválido." });
+    }
+  }
 });
 
 export function meta(_args: Route.MetaArgs) {
@@ -59,13 +84,14 @@ export async function action({ request, context }: Route.ActionArgs) {
     return data({ errors: parsed.error.flatten().fieldErrors }, { status: 422 });
   }
 
-  // Concatenar Data e Hora para o formato ISO aceito pelo Date constructor
-  const dataInicioIso = `${parsed.data.dataInicio}T${parsed.data.horaInicio}:00`;
-  
-  let dataFimIso: string | undefined;
-  if (parsed.data.dataFim && parsed.data.horaFim) {
-    dataFimIso = `${parsed.data.dataFim}T${parsed.data.horaFim}:00`;
-  }
+  // Data e hora digitadas são de São Paulo. Concatenar em
+  // `"YYYY-MM-DDTHH:MM:00"` fazia `new Date` interpretar no fuso do processo:
+  // com o servidor em UTC, o evento ficava 3 h adiantado e podia mudar de dia.
+  const dataInicioIso = instanteEmSaoPaulo(parsed.data.dataInicio, parsed.data.horaInicio).toISOString();
+  const dataFimIso =
+    parsed.data.dataFim && parsed.data.horaFim
+      ? instanteEmSaoPaulo(parsed.data.dataFim, parsed.data.horaFim).toISOString()
+      : undefined;
 
   const input: CriarEventoInput = {
     titulo: parsed.data.titulo,

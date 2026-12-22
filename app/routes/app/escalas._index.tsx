@@ -15,13 +15,12 @@ import {
 } from "~/lib/escalas.server";
 import { gerarEscalasTodosMinisterios } from "~/lib/gerarEscalas.server";
 import { userContext } from "~/lib/user-context";
+import { intervaloDoMes, todayInSaoPaulo } from "~/lib/date";
+import { agruparPorDia, diaDaSemanaBR, diaMesBR } from "~/lib/escalas-calendario";
 import type { Route } from "./+types/escalas._index";
 
-function formatDate(d: Date): string {
-  const dia = String(d.getDate()).padStart(2, "0");
-  const mes = String(d.getMonth() + 1).padStart(2, "0");
-  return `${dia}/${mes}`;
-}
+// Data de escala é de calendário (meia-noite UTC): ver `escalas-calendario.ts`.
+const formatDate = diaMesBR;
 
 const MINISTERIO_ICONS: Record<string, string> = {
   LOUVOR: "🎵",
@@ -68,11 +67,9 @@ export async function loader({ context, request }: Route.LoaderArgs) {
     : null;
 
   // Pré-requisitos para geração automática de escalas
-  const inicioMes = new Date(
-    new Date().getFullYear(),
-    new Date().getMonth(),
-    1,
-  );
+  // Início do mês corrente **de São Paulo**, em UTC.
+  const [anoAtual, mesAtual] = todayInSaoPaulo().split("-").map(Number) as [number, number];
+  const inicioMes = intervaloDoMes(anoAtual, mesAtual).inicio;
   const ministerios = await prisma.ministerio.findMany({
     where: { status: "ATIVO" },
     select: {
@@ -144,9 +141,8 @@ export async function action({ context, request }: Route.ActionArgs) {
         status: 403,
       });
 
-    const agora = new Date();
-    const mes = agora.getMonth() + 1;
-    const ano = agora.getFullYear();
+    // Mês corrente de São Paulo, não do relógio do servidor.
+    const [ano, mes] = todayInSaoPaulo().split("-").map(Number) as [number, number];
     const result = await gerarEscalasTodosMinisterios(mes, ano, user);
     const total = result.totalEscalas;
     return redirect(`/app/escalas?gerado=${total}`);
@@ -306,10 +302,7 @@ function RequisitoPendente({
   );
 }
 
-function formatDiaSemana(data: Date): string {
-  const dias = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
-  return dias[data.getDay()];
-}
+const formatDiaSemana = diaDaSemanaBR;
 
 function EscalasPorData({
   gruposPorData,
@@ -705,23 +698,7 @@ export default function EscalasIndex({ loaderData }: Route.ComponentProps) {
     }));
   }, [escalas]);
 
-  const gruposPorData = useMemo(() => {
-    const map = new Map<string, EscalaComVoluntarios[]>();
-    for (const e of escalas) {
-      const d = new Date(e.data);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-      const existing = map.get(key) ?? [];
-      existing.push(e);
-      map.set(key, existing);
-    }
-    return Array.from(map.entries())
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([key, items]) => ({
-        key,
-        data: new Date(`${key}T00:00:00`),
-        items,
-      }));
-  }, [escalas]);
+  const gruposPorData = useMemo(() => agruparPorDia(escalas), [escalas]);
 
   const [tabAtiva, setTabAtiva] = useState(grupos[0]?.nome ?? "");
   const grupoAtivo = grupos.find((g) => g.nome === tabAtiva) ?? grupos[0];

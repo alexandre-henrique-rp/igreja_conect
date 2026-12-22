@@ -27,6 +27,7 @@ import { getItemEstoqueDetalhe } from "~/lib/itemEstoque.server";
 import { formatBRLFromCents } from "~/lib/money-format";
 import { assertCanManageEstoque } from "~/lib/rbac.server";
 import { userContext } from "~/lib/user-context";
+import { formatCalendarDateLongBR, formatInstantDateBR } from "~/lib/date";
 import type { Route } from "./+types/patrimonio.$id";
 
 export function meta({ data }: Route.MetaArgs) {
@@ -74,8 +75,19 @@ export async function loader({ params, context }: Route.LoaderArgs) {
   };
 }
 
-function fmt(iso: string): string {
-  return new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" });
+/**
+ * Duas semânticas na mesma tela:
+ * - `dataAquisicao` e `fimGarantia` são datas de calendário (meia-noite UTC):
+ *   formatadas em UTC. Com `toLocaleDateString` sem fuso, o navegador em −03
+ *   mostrava o dia anterior (aquisição em 01/03 aparecia como 29/02).
+ * - `createdAt` e `updatedAt` são instantes: formatados em São Paulo.
+ */
+function fmtData(iso: string): string {
+  return formatCalendarDateLongBR(new Date(iso));
+}
+
+function fmtInstante(iso: string): string {
+  return formatInstantDateBR(new Date(iso));
 }
 
 /** Vida útil restante (anos, ≥ 0) e depreciação linear acumulada em centavos. */
@@ -111,7 +123,7 @@ export default function PatrimonioDetalhe({ loaderData }: Route.ComponentProps) 
       <PageHeader
         eyebrow={item.numeroSerie ? `Patrimônio · ${item.numeroSerie}` : "Patrimônio"}
         title={item.nome}
-        description={`Registrado em ${fmt(item.createdAt)}.`}
+        description={`Registrado em ${fmtInstante(item.createdAt)}.`}
         actions={
           podeGerenciar && !baixado ? (
             <>
@@ -160,7 +172,7 @@ export default function PatrimonioDetalhe({ loaderData }: Route.ComponentProps) 
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2" padding="none" data-od-id="asset-data">
-          <CardHeader title="Dados do bem" description={`Atualizado em ${fmt(item.updatedAt)}`} />
+          <CardHeader title="Dados do bem" description={`Atualizado em ${fmtInstante(item.updatedAt)}`} />
           <CardBody>
             <dl className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
               <div>
@@ -181,7 +193,7 @@ export default function PatrimonioDetalhe({ loaderData }: Route.ComponentProps) 
               </div>
               <div>
                 <dt className="text-xs font-bold uppercase tracking-wide text-muted">Data de aquisição</dt>
-                <dd className="mt-1 text-fg">{item.dataAquisicao ? fmt(item.dataAquisicao) : "Não informada"}</dd>
+                <dd className="mt-1 text-fg">{item.dataAquisicao ? fmtData(item.dataAquisicao) : "Não informada"}</dd>
               </div>
               <div>
                 <dt className="text-xs font-bold uppercase tracking-wide text-muted">Nota fiscal</dt>
@@ -191,7 +203,7 @@ export default function PatrimonioDetalhe({ loaderData }: Route.ComponentProps) 
                 <dt className="text-xs font-bold uppercase tracking-wide text-muted">Garantia</dt>
                 <dd className="mt-1 text-fg">
                   {item.fimGarantia
-                    ? `${garantiaEncerrada ? "Encerrada em" : "Até"} ${fmt(item.fimGarantia)}`
+                    ? `${garantiaEncerrada ? "Encerrada em" : "Até"} ${fmtData(item.fimGarantia)}`
                     : "Não informada"}
                 </dd>
               </div>

@@ -33,6 +33,7 @@ import { formatBRLFromCents } from "~/lib/money-format";
 import { assertCanSeeFinancialModule } from "~/lib/rbac.server";
 import { getSignedPreviewUrl } from "~/lib/storage/signed-url.server";
 import { userContext } from "~/lib/user-context";
+import { formatCalendarDateBR } from "~/lib/date";
 import type { Route } from "./+types/financeiro.lancamentos.$id";
 
 export function meta({ data }: Route.MetaArgs) {
@@ -166,13 +167,12 @@ export async function action({ params, request, context }: Route.ActionArgs) {
 /**
  * Formata data para PT-BR (dd/mm/aaaa).
  */
+/**
+ * Só formata `dataCompetencia`, que é data de calendário (meia-noite UTC).
+ * Sem `timeZone`, o navegador em −03 mostrava o dia anterior.
+ */
 function formatDate(iso: string | Date): string {
-  const d = typeof iso === "string" ? new Date(iso) : iso;
-  return d.toLocaleDateString("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
+  return formatCalendarDateBR(typeof iso === "string" ? new Date(iso) : iso);
 }
 
 export default function LancamentoDetail({

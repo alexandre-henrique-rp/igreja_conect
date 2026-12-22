@@ -146,3 +146,70 @@ describe("invariância ao fuso do processo", () => {
     });
   });
 });
+
+/**
+ * Helpers da Fase 21. Os erros de data das auditorias vinham de três lugares:
+ * evento montado como `"YYYY-MM-DDTHH:MM:00"` (interpretado no fuso do
+ * processo), mês montado com `new Date(ano, mes, dia)` (fuso local) e data de
+ * calendário formatada sem `timeZone`.
+ */
+describe("instanteEmSaoPaulo", () => {
+  it("01:30 de 01/06 em São Paulo é 04:30Z do mesmo dia", async () => {
+    const { instanteEmSaoPaulo } = await import("./date");
+    expect(instanteEmSaoPaulo("2025-06-01", "01:30").toISOString()).toBe("2025-06-01T04:30:00.000Z");
+  });
+
+  it("23:00 em São Paulo atravessa para o dia seguinte em UTC", async () => {
+    const { instanteEmSaoPaulo } = await import("./date");
+    expect(instanteEmSaoPaulo("2025-12-31", "23:00").toISOString()).toBe("2026-01-01T02:00:00.000Z");
+  });
+
+  it("ida e volta: formatado em São Paulo devolve a mesma data e hora", async () => {
+    const { instanteEmSaoPaulo, formatInstantBR } = await import("./date");
+    expect(formatInstantBR(instanteEmSaoPaulo("2025-03-09", "19:45"))).toBe("09/03/2025 19:45");
+  });
+
+  it("recusa hora inválida", async () => {
+    const { instanteEmSaoPaulo } = await import("./date");
+    expect(() => instanteEmSaoPaulo("2025-03-09", "25:00")).toThrow();
+    expect(() => instanteEmSaoPaulo("2025-03-09", "7h")).toThrow();
+  });
+});
+
+describe("intervaloDoMes", () => {
+  it("vai da meia-noite UTC do dia 1 ao fim do último dia", async () => {
+    const { intervaloDoMes } = await import("./date");
+    const { inicio, fim } = intervaloDoMes(2026, 3);
+    expect(inicio.toISOString()).toBe("2026-03-01T00:00:00.000Z");
+    expect(fim.toISOString()).toBe("2026-03-31T23:59:59.999Z");
+  });
+
+  it("fevereiro bissexto", async () => {
+    const { intervaloDoMes } = await import("./date");
+    expect(intervaloDoMes(2024, 2).fim.toISOString()).toBe("2024-02-29T23:59:59.999Z");
+  });
+
+  it("contém a escala do dia 1 gravada em meia-noite UTC", async () => {
+    // Era o bug: a faixa começava às 03:00Z e a escala do dia 1 (00:00Z) caía
+    // fora, duplicando ao regerar.
+    const { intervaloDoMes, toUtcDayStart } = await import("./date");
+    const { inicio, fim } = intervaloDoMes(2026, 3);
+    const dia1 = toUtcDayStart("2026-03-01");
+    expect(dia1 >= inicio && dia1 <= fim).toBe(true);
+    expect(toUtcDayStart("2026-04-01") <= fim).toBe(false);
+  });
+});
+
+describe("formatCalendarDateLongBR", () => {
+  it("data de calendário por extenso, sem voltar um dia", async () => {
+    const { formatCalendarDateLongBR, toUtcDayStart } = await import("./date");
+    expect(formatCalendarDateLongBR(toUtcDayStart("2024-03-01"))).toBe("01 de março de 2024");
+  });
+});
+
+describe("formatInstantTimeBR", () => {
+  it("hora de um instante em São Paulo", async () => {
+    const { formatInstantTimeBR } = await import("./date");
+    expect(formatInstantTimeBR(new Date("2025-06-01T04:30:00.000Z"))).toBe("01:30");
+  });
+});

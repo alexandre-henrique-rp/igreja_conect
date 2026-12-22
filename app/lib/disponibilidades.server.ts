@@ -1,3 +1,4 @@
+import { intervaloDoMes, toUtcDayEnd, toUtcDayStart } from "./date";
 import { prisma } from "~/db/prisma.server";
 import { assertCanManageMinisterios } from "./rbac.server";
 import { NotFoundError } from "./errors";
@@ -24,8 +25,8 @@ export async function listarAtividades(
   mes: number,
   ano: number,
 ) {
-  const inicio = new Date(ano, mes - 1, 1);
-  const fim = new Date(ano, mes, 0, 23, 59, 59);
+  // Faixa em UTC: as datas são de calendário (meia-noite UTC).
+  const { inicio, fim } = intervaloDoMes(ano, mes);
 
   const where: Record<string, unknown> = {
     ministerioId,
@@ -56,7 +57,7 @@ export async function criarAtividade(
       ministerioId: parsed.ministerioId,
       membroId: parsed.membroId ?? null,
       tipo: parsed.tipo,
-      data: new Date(parsed.data + "T00:00:00"),
+      data: toUtcDayStart(parsed.data),
       horario: parsed.horario,
       descricao: parsed.descricao ?? null,
       criadoPorId: user.id,
@@ -105,8 +106,8 @@ export async function listarIndisponibilidades(
   mes: number,
   ano: number,
 ) {
-  const inicio = new Date(ano, mes - 1, 1);
-  const fim = new Date(ano, mes, 0, 23, 59, 59);
+  // Faixa em UTC: as datas são de calendário (meia-noite UTC).
+  const { inicio, fim } = intervaloDoMes(ano, mes);
 
   return prisma.indisponibilidadeMembro.findMany({
     where: {
@@ -133,8 +134,8 @@ export async function criarIndisponibilidade(
     data: {
       ministerioId: parsed.ministerioId,
       membroId: parsed.membroId,
-      dataInicio: new Date(parsed.dataInicio + "T00:00:00"),
-      dataFim: new Date(parsed.dataFim + "T23:59:59"),
+      dataInicio: toUtcDayStart(parsed.dataInicio),
+      dataFim: toUtcDayEnd(parsed.dataFim),
       motivo: parsed.motivo ?? null,
     },
   });
@@ -194,21 +195,22 @@ export async function gerarCultosRecorrentes(
   const dias = ministerio.diasEncontro?.split(",").filter(Boolean) ?? [];
   const horario = ministerio.horarioPadrao ?? "19:30";
 
-  const inicio = new Date(ano, mes - 1, 1);
-  const fim = new Date(ano, mes, 0);
+  // Percorre os dias do mês em UTC. Com `new Date(ano, mes - 1, 1)` e
+  // `getDay()`/`setDate()` locais, cada culto era gravado na meia-noite do
+  // fuso do processo (03:00Z em −03, 00:00Z em UTC).
+  const { inicio, fim } = intervaloDoMes(ano, mes);
   const atividadesCriadas: string[] = [];
 
-  for (let d = new Date(inicio); d <= fim; d.setDate(d.getDate() + 1)) {
-    const diaSemana = d.getDay();
+  for (let t = inicio.getTime(); t <= fim.getTime(); t += 24 * 60 * 60 * 1000) {
+    const dia = new Date(t);
+    const diaSemana = dia.getUTCDay();
     const diaKey = Object.entries(DIAS_MAP).find(([, v]) => v === diaSemana)?.[0];
     if (diaKey && dias.includes(diaKey)) {
-      const dataStr = d.toISOString().slice(0, 10);
-
       const existe = await prisma.atividadeMinisterio.findFirst({
         where: {
           ministerioId,
           tipo: "CULTO",
-          data: new Date(dataStr + "T00:00:00"),
+          data: dia,
         },
         select: { id: true },
       });
@@ -218,7 +220,7 @@ export async function gerarCultosRecorrentes(
           data: {
             ministerioId,
             tipo: "CULTO",
-            data: new Date(dataStr + "T00:00:00"),
+            data: dia,
             horario,
             criadoPorId: user.id,
           },

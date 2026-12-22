@@ -1,3 +1,4 @@
+import { intervaloDoMes } from "./date";
 import { prisma } from "~/db/prisma.server";
 import { assertCanManageMinisterios } from "./rbac.server";
 import { NotFoundError } from "./errors";
@@ -27,8 +28,10 @@ export async function gerarEscalasMes(
     throw new NotFoundError("Ministério não encontrado.");
   }
 
-  const inicio = new Date(ano, mes - 1, 1);
-  const fim = new Date(ano, mes, 0, 23, 59, 59);
+  // Faixa em UTC (datas de calendário). Em −03 a faixa local começava às
+  // 03:00Z: a escala do dia 1 salva pelo formulário (00:00Z) ficava de fora e
+  // era duplicada ao regerar; a do dia 1 do mês seguinte entrava e era apagada.
+  const { inicio, fim } = intervaloDoMes(ano, mes);
 
   const [atividades, funcoes, membros] = await Promise.all([
     prisma.atividadeMinisterio.findMany({

@@ -235,3 +235,90 @@ export function formatInstantDateBR(date: Date): string {
   const p = parts(INSTANT_BR, date);
   return `${p.day}/${p.month}/${p.year}`;
 }
+
+// ---------------------------------------------------------------------------
+// Fase 21 — instantes vindos de formulário e períodos de mês.
+// ---------------------------------------------------------------------------
+
+const HORA = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+const OFFSET_SP = new Intl.DateTimeFormat("en-US", {
+  timeZone: APP_TIME_ZONE,
+  timeZoneName: "longOffset",
+});
+
+/** Deslocamento de São Paulo em relação a UTC, em minutos, no instante dado. */
+function offsetSaoPauloMin(date: Date): number {
+  const nome = OFFSET_SP.formatToParts(date).find((p) => p.type === "timeZoneName")?.value ?? "GMT";
+  const m = /GMT([+-])(\d{2}):?(\d{2})?/.exec(nome);
+  if (!m) return 0;
+  const minutos = Number(m[2]) * 60 + Number(m[3] ?? 0);
+  return m[1] === "-" ? -minutos : minutos;
+}
+
+/**
+ * Instante correspondente a uma data e hora **de São Paulo**.
+ *
+ * Substitui `new Date("YYYY-MM-DDTHH:MM:00")`, que interpreta a string no fuso
+ * do processo: com o servidor em UTC (Docker), uma vigília à 01:30 de 01/06 era
+ * gravada como 01:30Z, que é 22:30 de 31/05 em Brasília.
+ *
+ * O deslocamento é calculado para a própria data (não é fixo em −03:00), então
+ * continua certo se o horário de verão voltar.
+ *
+ * @param dataIso - `YYYY-MM-DD`.
+ * @param horaHHMM - `HH:MM`, 24 h.
+ * @throws {Error} se data ou hora forem inválidas.
+ */
+export function instanteEmSaoPaulo(dataIso: string, horaHHMM: string): Date {
+  const { ano, mes, dia } = parseIso(dataIso);
+  const h = HORA.exec(horaHHMM);
+  if (!h) throw new Error(`Hora inválida: ${horaHHMM}`);
+  const comoSeFosseUtc = Date.UTC(ano, mes - 1, dia, Number(h[1]), Number(h[2]));
+  // Primeira aproximação com o offset nesse instante; a segunda corrige o caso
+  // de a hora local cair do outro lado de uma mudança de offset.
+  const tentativa = comoSeFosseUtc - offsetSaoPauloMin(new Date(comoSeFosseUtc)) * 60_000;
+  return new Date(comoSeFosseUtc - offsetSaoPauloMin(new Date(tentativa)) * 60_000);
+}
+
+/**
+ * Primeiro e último instante de um mês de calendário, em UTC.
+ *
+ * Substitui `new Date(ano, mes - 1, 1)` / `new Date(ano, mes, 0, 23, 59, 59)`,
+ * que usam o fuso do processo. Com o servidor em −03, a faixa começava às
+ * 03:00Z e as datas de calendário (meia-noite UTC) do dia 1 ficavam de fora.
+ *
+ * @param mes - 1 a 12.
+ */
+export function intervaloDoMes(ano: number, mes: number): { inicio: Date; fim: Date } {
+  if (!Number.isInteger(mes) || mes < 1 || mes > 12) throw new Error(`Mês inválido: ${mes}`);
+  const inicio = new Date(Date.UTC(ano, mes - 1, 1));
+  const fim = new Date(Date.UTC(ano, mes, 1) - 1);
+  return { inicio, fim };
+}
+
+const CALENDAR_LONG_BR = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: "UTC",
+  day: "2-digit",
+  month: "long",
+  year: "numeric",
+});
+
+/** Data de calendário por extenso (`01 de março de 2024`). */
+export function formatCalendarDateLongBR(date: Date): string {
+  assertValid(date, String(date));
+  return CALENDAR_LONG_BR.format(date);
+}
+
+const HORA_SP = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: APP_TIME_ZONE,
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/** Hora (`HH:MM`) de um instante, em São Paulo. */
+export function formatInstantTimeBR(date: Date): string {
+  assertValid(date, String(date));
+  return HORA_SP.format(date);
+}

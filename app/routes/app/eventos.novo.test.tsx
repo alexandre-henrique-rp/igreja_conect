@@ -143,6 +143,56 @@ describe("eventos.novo — action", () => {
     expect(eventos[0].responsavelId).toBe(responsavel.id);
   });
 
+  /**
+   * #2 da auditoria. A data e a hora eram concatenadas em
+   * `"YYYY-MM-DDTHH:MM:00"` e passadas a `new Date`, que interpreta no fuso do
+   * processo. Em produção (Docker em UTC) a vigília à 01:30 de 01/06 virava
+   * 22:30 de 31/05 em Brasília.
+   */
+  it("grava o horário como hora de São Paulo, qualquer que seja o fuso do servidor", async () => {
+    const user = await makeAuthUser("ADMIN");
+    const response = comoResponse(
+      await action({
+        request: makePostRequest({
+          titulo: "Vigília",
+          tipo: "ESPECIAL",
+          status: "PUBLICADO",
+          dataInicio: "2025-06-01",
+          horaInicio: "01:30",
+        }),
+        params: {},
+        context: getMockContext(user),
+      } as any),
+    );
+    expect(response.status).toBe(302);
+    const [ev] = await prismaTest.evento.findMany({ where: { titulo: "Vigília" } });
+    expect(ev!.dataInicio.toISOString()).toBe("2025-06-01T04:30:00.000Z");
+  });
+
+  it.each([
+    [{ dataFim: "2026-08-17" }, "dataFim sem horaFim"],
+    [{ horaFim: "18:00" }, "horaFim sem dataFim"],
+    [{ dataFim: "2026-08-14", horaFim: "18:00" }, "fim antes do início"],
+  ])("recusa %j (%s) com erro no campo, em vez de descartar", async (extra, _caso) => {
+    // Antes `dataFim` era descartada sem aviso quando `horaFim` faltava, e um
+    // fim anterior ao início era aceito.
+    const user = await makeAuthUser("ADMIN");
+    const res = await action({
+      request: makePostRequest({
+        titulo: "Retiro",
+        tipo: "RETIRO",
+        status: "PUBLICADO",
+        dataInicio: "2026-08-15",
+        horaInicio: "08:00",
+        ...extra,
+      }),
+      params: {},
+      context: getMockContext(user),
+    } as any);
+    expect(resultData(res).errors).toBeTruthy();
+    expect(await prismaTest.evento.count({ where: { titulo: "Retiro" } })).toBe(0);
+  });
+
   it("erro: impede criação se faltar título ou data de início (validação Zod)", async () => {
     const user = await makeAuthUser("ADMIN");
     const context = getMockContext(user);

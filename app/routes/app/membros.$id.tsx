@@ -53,6 +53,7 @@ import {
 } from "~/lib/members.server";
 import { getBlockedIPs, unblockIP } from "~/lib/rate-limit.server";
 import { userContext } from "~/lib/user-context";
+import { formatCalendarDateBR, formatInstantBR, formatInstantDateBR } from "~/lib/date";
 import type { Route } from "./+types/membros.$id";
 
 export function meta({ data }: Route.MetaArgs) {
@@ -296,15 +297,24 @@ function renderConvitePreview(text: string): React.ReactNode {
 /**
  * Formata uma data para PT-BR (dd/mm/aaaa). Retorna "—" se nula.
  */
+/**
+ * Duas semânticas na ficha:
+ * - conversão e batismo: data de calendário (meia-noite UTC), em UTC. Sem
+ *   fuso, o navegador em −03 mostrava o dia anterior;
+ * - cadastro e atualização: instante, no fuso de São Paulo.
+ */
 function formatDate(iso: string | Date | null | undefined): string {
   if (!iso) return "—";
   const d = typeof iso === "string" ? new Date(iso) : iso;
   if (isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
+  return formatCalendarDateBR(d);
+}
+
+function formatInstante(iso: string | Date | null | undefined): string {
+  if (!iso) return "—";
+  const d = typeof iso === "string" ? new Date(iso) : iso;
+  if (isNaN(d.getTime())) return "—";
+  return formatInstantDateBR(d);
 }
 
 /**
@@ -429,7 +439,7 @@ export default function MembroDetail({
               ›
             </span>
             <span aria-current="page">
-              Membro desde {formatDate(membro.createdAt)}
+              Membro desde {formatInstante(membro.createdAt)}
             </span>
           </nav>
         </div>
@@ -563,8 +573,8 @@ export default function MembroDetail({
         <aside className="space-y-4">
           <div className="card p-4 sm:p-6 space-y-3">
             <h2 className="text-sm font-semibold text-fg">KPIs</h2>
-            <Kpi label="Cadastrado em" value={formatDate(membro.createdAt)} />
-            <Kpi label="Atualizado em" value={formatDate(membro.updatedAt)} />
+            <Kpi label="Cadastrado em" value={formatInstante(membro.createdAt)} />
+            <Kpi label="Atualizado em" value={formatInstante(membro.updatedAt)} />
             {membro.cargo && (
               <Kpi
                 label="Cargo administrativo"
@@ -754,7 +764,7 @@ export default function MembroDetail({
                       <tr key={log.id} className="text-fg">
                         <td className="py-1.5 pr-3 font-mono">{log.event}</td>
                         <td className="py-1.5 pr-3 whitespace-nowrap">
-                          {new Date(log.createdAt).toLocaleString("pt-BR")}
+                          {formatInstantBR(new Date(log.createdAt))}
                         </td>
                         <td className="py-1.5 pr-3 font-mono text-subtle">
                           {log.ipHash ? log.ipHash.slice(0, 12) + "…" : "—"}

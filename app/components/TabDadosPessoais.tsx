@@ -24,6 +24,7 @@
  * @param props - Props do componente.
  * @returns Elemento JSX da tab.
  */
+import { formatCalendarDateBR } from "~/lib/date";
 import { Form } from "react-router";
 import { Button } from "~/components/ds";
 
@@ -60,15 +61,15 @@ function proximoTipo(
 }
 
 /** Formata data ISO para PT-BR (dd/mm/aaaa). Retorna "—" se nula. */
+/**
+ * Conversão e batismo são datas de calendário (meia-noite UTC). Formatar sem
+ * `timeZone` mostrava o dia anterior no navegador em −03.
+ */
 function formatarData(iso: string | null): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
+  return formatCalendarDateBR(d);
 }
 
 /** Labels de tipo em PT-BR. */

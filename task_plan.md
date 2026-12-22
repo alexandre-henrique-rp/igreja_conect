@@ -4,10 +4,10 @@
 Corrigir os bugs da auditoria do Igreja Conect (RR7 + Prisma + SQLite), em ordem de severidade e depois os itens de frontend/CSS, com cada fase entregando um incremento funcional e testável, escrevendo o teste que falha antes da correção (TDD).
 
 ## Next Step
-Fase 21: datas (evento no fuso de São Paulo, patrimônio, escalas em meia-noite UTC com migração, guarda de convenção). Depois 22 com as decisões 2–4 do usuário.
+Fase 22: regras de escalas com as decisões do usuário — regerar só futuras PENDENTES nunca editadas (migração do marcador), LIDER gerencia onde `lider = true`, e o restante da auditoria de escalas.
 
 ## Current Phase
-Phase 21
+Phase 22
 
 ## Phases
 
@@ -315,16 +315,19 @@ Phase 21
 - **Status:** complete
 
 ### Phase 21: Datas
-- [ ] Evento gravado no fuso de São Paulo (#2); patrimônio com `formatCalendarDateBR` (#3)
-- [ ] Escalas: lista e geração em meia-noite UTC, migração das 03:00Z (#2, #3)
-- [ ] Guarda de convenção detecta `new Date(y,m,d)`, `toLocaleDateString` sem `timeZone` e ISO local sem offset
-- **Status:** in_progress
+- [x] Helpers novos em `date.ts`: `instanteEmSaoPaulo`, `intervaloDoMes`, `formatCalendarDateLongBR`, `formatInstantTimeBR` (testados em UTC, São Paulo e Tóquio)
+- [x] Evento (#2) gravado como hora de São Paulo; listagem com instante em São Paulo; validação de `dataFim`/`horaFim` e fim antes do início (#10)
+- [x] Patrimônio (#3) e mais três telas com data de calendário um dia atrás: dados pessoais (conversão/batismo), ficha do membro e detalhe do lançamento
+- [x] Escalas (#2, #3): atividades, indisponibilidades, cultos recorrentes e faixa do mês em UTC; listagem por `agruparPorDia`; mês corrente de São Paulo
+- [x] Migração `20261222120000` normaliza 03:00Z/02:59:59Z antigos, idempotente (testada duas vezes em banco descartável)
+- [x] Guarda reforçada: três padrões novos, cada um com dívida própria que só encolhe; reversão provada
+- **Status:** complete
 
 ### Phase 22: Regras de escalas
 - [ ] LIDER escreve só onde lidera (#4, #8, #12); regeração preserva o que não deve ser apagado (#1) — **depende de decisão**
 - [ ] Geração em transação (#5); sorteio sem repetir membro e respeitando função (#6)
 - [ ] `adicionarVoluntario` valida ministério, indisponibilidade e status (#7); CANCELADA terminal (#10); criação atômica (#9); erros tratados (#13, #14)
-- **Status:** pending
+- **Status:** in_progress
 
 ### Phase 23: Headers, dependências e erros
 - [ ] X1: CSP com nonce, `frame-ancestors`, nosniff, Referrer-Policy, Permissions-Policy, HSTS em produção
