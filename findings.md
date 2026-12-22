@@ -1334,3 +1334,93 @@ pega olhando o fonte.
 A cor é escolhida pelo usuário para cada função, então é dado, não estilo. O
 fallback em hex não troca com o tema, mas virar `var(--color-accent)` quebraria
 a concatenação de opacidade (`+ "15"`) que o componente faz.
+
+---
+
+# Fase 16 — Auditoria da cobertura restante (relatórios brutos, a verificar)
+
+## 1. Patrimônio, eventos e células (subagente, 3m)
+
+| # | Sev. | Local | Resumo | Evidência |
+|---|---|---|---|---|
+| 1 | alto | `eventos.novo.tsx:36-39`, `celulas.novo.tsx:166-171`, `celulas.$id.editar.tsx:27-35` | loaders sem RBAC nem `escopoDeMembros` listam o cadastro inteiro a qualquer sessão (inclui membro sem cargo) | leitura |
+| 2 | alto | `eventos.novo.tsx:58,62` + `eventos.server.ts:228` | `"YYYY-MM-DDTHH:MM:00"` sem offset vira instante no fuso do processo; Docker em UTC grava evento 3h adiantado, pode mudar de dia; mismatch de hidratação na listagem | executado (`TZ=UTC node`) |
+| 3 | médio | `patrimonio.$id.tsx:77-79` | `toLocaleDateString` sem `timeZone` em `dataAquisicao`/`fimGarantia`: 01/03 vira 29/02 no navegador; fora do `DEBITO_CONHECIDO` | executado |
+| 4 | médio | `celulas.server.ts:188-193,238-245` | RN-CEL-01 (líder precisa pertencer a ministério) não validada | leitura |
+| 5 | médio | `celulas.$id.tsx:60,264` | detalhe da célula expõe e-mail dos participantes fora do escopo do LIDER_MINISTERIO | leitura |
+| 6 | médio | `eventos.server.ts:126-139`, `celulas.server.ts:55-63` | matriz dá ✅ Eventos ao LÍDER MIN. e 👁 ao discipulador sem cargo; código bloqueia ambos; botão "Novo Evento" para todos | leitura — **decisão** |
+| 7 | baixo | `eventos.server.ts:270,301-318` | sem máquina de estados (RN-EVE-02), REALIZADO→CANCELADO→delete físico; hoje sem rota chamando | leitura |
+| 8 | baixo | `celulas.server.ts:326-333` e rotas | duplo submit em vincular → P2002 → 500; P2002 de `nome` mostrado como "já lidera outra célula" | leitura |
+| 9 | baixo | `patrimonio.$id.tsx:116,127` | botão "Dar baixa" para PASTOR/SECRETARIO, mas baixa é só ADMIN (403 ao clicar) | leitura |
+| 10 | baixo | `eventos.novo.tsx:61-63` | `dataFim` descartada sem aviso se `horaFim` vazio; aceita fim antes do início | leitura |
+
+Lacuna da guarda de data: `date-convention.test.ts` não detecta `toLocaleDateString` sem `timeZone` nem ISO local sem offset — #2 e #3 passaram por ela.
+
+## 2. Escalas, geração, disponibilidade e funções (subagente, 4m)
+
+| # | Sev. | Local | Resumo | Evidência |
+|---|---|---|---|---|
+| 1 | alto | `gerarEscalas.server.ts:60-76` | regerar apaga TODAS as automáticas do mês, inclusive REALIZADA/CONFIRMADA e editadas; UI promete "editadas são preservadas" | leitura |
+| 2 | alto | `gerarEscalas.server.ts:30-31`, `disponibilidades.server.ts:59,211,221`, `escalas.$id.editar.tsx:128` | automáticas em 03:00Z, manuais em 00:00Z na mesma coluna; regerar duplica a do dia 1 e apaga a do dia 1 do mês seguinte | executado |
+| 3 | alto | `escalas._index.tsx:19-22,309-311,711-721` | lista mostra escala manual no dia anterior (01/03 → "Sáb, 28/02") | executado |
+| 4 | alto | `escalas.server.ts:125-131`, `232-237` | LIDER_MINISTERIO escreve onde é só membro; ignora `lider`/`ministeriosLiderados` | leitura |
+| 5 | médio | `gerarEscalas.server.ts:60-150` | delete+recreate sem transação: duplo clique duplica o mês; falha no meio esvazia | leitura |
+| 6 | médio | `gerarEscalas.server.ts:109-130` | mesmo membro em várias funções da mesma atividade; ignora `funcaoId` do membro | leitura |
+| 7 | médio | `escalas.server.ts:396-428` | `adicionarVoluntario` aceita membro de outro ministério, indisponível e escala terminal | leitura |
+| 8 | médio | `disponibilidades.server.ts`, `funcoesMinisterio.server.ts`, `gerarEscalas.server.ts:20` | LIDER_MINISTERIO vê botões mas leva 403 em gerar/indisponibilidade/funções do próprio ministério | leitura |
+| 9 | médio | `escalas.novo.tsx:136-153` | escala criada antes dos voluntários sem transação; voluntário repetido → 500 e escala órfã | leitura |
+| 10 | médio | `escalas.server.ts:359,493` | CANCELADA não é terminal (RN-ESC-02) | leitura |
+| 11 | baixo | `escalas.$id.editar.tsx:48,74` | loader de edição ainda barra SECRETARIO — **correção minha da Fase 14 incompleta**; lista local de cargos, sétimo caso de regra duplicada | **verificado por mim** |
+| 12 | baixo | `escalas.server.ts:264-279` | IDOR de leitura em `/escalas/:id/editar` para LIDER de outro ministério | leitura |
+| 13 | baixo | `disponibilidades.server.ts:125-140`, `funcoesMinisterio.server.ts:69-87` | indisponibilidade de não-membro; função de outro ministério atribuível | leitura |
+| 14 | baixo | `escalas._index.tsx:155-191` | action sem try/catch e `status` sem validação → 500 | leitura |
+
+## 3. Storage e rotas `/api/*` (subagente, 6m)
+
+| # | Sev. | Local | Resumo | Evidência |
+|---|---|---|---|---|
+| A1 | alto | `api/lancamentos.$id.anexo.ts:24,45-51,55-69` | SECRETARIO troca e apaga do storage o comprovante de um DÍZIMO (rota sem service, sem filtro RN-MEM-03); 404 vs 200 revela existência | **verificado por mim** |
+| A2 | alto | `api/membros.$id.avatar.ts:38-50,63-79`, `api/lancamentos.$id.anexo.ts:36-42` | vínculo aceita qualquer `uploadId` (de outro usuário, contexto, kind, até soft-deleted); substituir apaga fisicamente o arquivo antigo, destruindo comprovante alheio | **verificado por mim** |
+| A3 | médio | `api/uploads.ts:92-123,127`, `worker.server.ts:157` | chave física = sha256 e dedup ignora o autor; vários Upload/membros dividem um objeto, apagar um apaga todos; dedup vira oráculo | leitura |
+| A4 | médio | `api/uploads.$id.ts:30-37` | autoriza por cargo, não contexto: SECRETARIO recebe URL de comprovante de dízimo; FINANCEIRO não vê comprovantes; 403 em vez de 404 | leitura |
+| A5 | médio | `api/uploads.ts:37-41` | FINANCEIRO não consegue anexar comprovante (403) | leitura |
+| A6 | médio | `uploads.$id.delete.ts:66-71`, `membros.$id.avatar.ts:76-79`, `jobs.server.ts:23`, `financeiro.caixas.$id.tsx:99` | retenção LGPD inexistente (fila `media.cleanup` sem consumidor), variants nunca apagadas, comprovante excluído segue vinculado e servido | leitura |
+| A7 | médio | `api/uploads.ts:43,60-65,87`, `worker.server.ts:34,308-312` | corpo inteiro em memória antes do limite; vídeo até 5GB aceito mas worker recusa >100MB → sempre DEAD; staging nunca limpo na falha | leitura |
+| A8 | médio | `worker.server.ts:61-80`, `jobs.server.ts:78-101` | job RUNNING nunca recuperado após restart; exceção no loop é unhandled rejection e derruba o Node | leitura |
+| A9 | baixo | `image-variants.server.ts:43-51` | variants sempre WebP gravadas como .jpg/.gif; sem limite de pixels próprio | leitura (fonte do sharp) |
+| A10 | baixo | `api/uploads.ts:166-183`, `api/uploads.$id.ts:70-78` | `stack` e endpoint S3 devolvidos ao cliente em produção | leitura |
+| A11 | baixo | `local-signed-url.server.ts:16-23` | segredo de assinatura hardcoded fora de produção | leitura |
+| A12 | baixo | `api/files.$bucket.$.ts:23-46` | sem `nosniff`/`sandbox`; URL vale após soft-delete | leitura |
+| A13 | baixo | `magic-bytes.server.ts:111-120` | txt/csv/doc/xls na whitelist mas nunca detectados → sempre rejeitados | leitura |
+
+## 4. Acolhimento, alertas, config, sessão/auth (subagente, 5m)
+
+| # | Sev. | Local | Resumo | Evidência |
+|---|---|---|---|---|
+| S1 | alto | `config.server.ts:33-38`, `config.acolhimento.tsx:31-66` | `include: { responsavelMembro: true }` serializa `senhaHash`, e-mail, telefone e endereço do responsável para qualquer sessão | **verificado por mim** (loader devolve `config` cru) |
+| S2 | alto | `public/login.tsx:189-194` | `safeNext` aceita `/\evil.com` e `/\t/evil.com` → open redirect | **verificado por mim** (`new URL`) |
+| S3 | médio | `session.server.ts:164-170` | prazo deslizante nunca expira: sessão vencida é renovada; teste existente trava o comportamento errado | executado |
+| S4 | médio | `convite.server.ts:153-156` | definir senha via convite (único fluxo de recuperação) não derruba sessões antigas | leitura |
+| S5 | médio | `rate-limit.server.ts:118-121`, `login.tsx:72-84` | sucesso zera o balde do IP (alternar 2 falhas + 1 login próprio = tentativas ilimitadas); 1º valor do XFF é do cliente; Map sem teto | executado |
+| S6 | médio | `rate-limit.server.ts:61-70` | "Desbloquear IP" não faz nada: chaves têm prefixo `ip:` desde a Fase 13 — **regressão minha** | **verificado por mim** |
+| S7 | médio | `acolhimento.server.ts:71-96` | visitante+alerta e consentimento+primeira visita em duas transações | leitura |
+| S8 | médio | `members.server.ts:235-253`, `visitantes.novo.tsx:123` | quem cadastra visitante ou é o responsável pelo acolhimento recebe 404 ao abri-lo | leitura — **decisão** |
+| S9 | baixo | `visitantes._index.tsx:59-60`, `acolhimento.server.ts:253-265` | KPIs de visitantes ignoram escopo | leitura |
+| S10 | baixo | `alertas._index.tsx:96-97` | só ADMIN resolve alerta; destinatário não-ADMIN nunca resolve | leitura |
+| S11 | baixo | `convite.server.ts:58-67,93-106` | convite novo não revoga os anteriores; não confere se o membro ainda tem cargo | leitura |
+
+## Consolidação
+
+48 achados (4 relatórios): 10 altos, 22 médios, 16 baixos. Verifiquei pessoalmente
+os 6 de maior risco (A1, A2, S1, S2, S6, escalas #11). Duas regressões são minhas:
+S6 (Fase 13 prefixou as chaves e `unblockIP` não acompanhou) e escalas #11 (Fase 14
+corrigiu o service e a lista mas não o loader de edição).
+
+Padrão dominante: **regra duplicada** de novo — listas locais de cargos em rotas
+(`escalas.$id.editar.tsx`, `api/uploads.ts`, `api/lancamentos.$id.anexo.ts`) e
+consultas de membro fora de `escopoDeMembros` (eventos/células/config). As rotas
+`/api/*` não passam por service, o que pula a camada 3 do RBAC inteira.
+
+Segundo padrão: a guarda `date-convention.test.ts` não detecta `new Date(y,m,d)`,
+`toLocaleDateString` sem `timeZone` nem ISO local sem offset — três achados altos
+de data passaram por ela.

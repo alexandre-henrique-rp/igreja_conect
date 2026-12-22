@@ -208,3 +208,10 @@ Respondidas durante a execução da suíte, serão aplicadas em seguida:
 - 8 overlays à mão migrados para `<Modal>`; `<Modal>` ganhou trava de foco.
 - Pilha de diálogos compartilhada: Escape fechava duas camadas empilhadas.
 - Card mobile de membro: avatar do DS e discipulador/ministérios de volta.
+
+## Fase 16 — Cobertura restante (em andamento)
+- Linha de base: `npm test` em `10816ac1` — 127 arquivos, 1370 testes, todos verdes.
+- Quatro auditorias só de leitura em paralelo: (1) patrimônio/eventos/células,
+  (2) escalas/geração/disponibilidade/funções, (3) storage e rotas `/api/*`,
+  (4) acolhimento/alertas/config e sessão/auth.
+- Nenhuma correção antes do relatório consolidado e da decisão do usuário.

@@ -4,10 +4,10 @@
 Corrigir os bugs da auditoria do Igreja Conect (RR7 + Prisma + SQLite), em ordem de severidade e depois os itens de frontend/CSS, com cada fase entregando um incremento funcional e testável, escrevendo o teste que falha antes da correção (TDD).
 
 ## Next Step
-Fase 16: cobertura restante da auditoria. Auditar patrimônio, escalas, eventos, acolhimento, alertas, storage e sessão/auth, que ainda não foram revisados linha a linha, e registrar os achados novos antes de corrigir.
+Aguardando o usuário: priorizar a correção dos 48 achados da Fase 16 (10 altos) e responder as decisões pendentes (escopo de visitante, RBAC de eventos/células, política de regerar escalas, proxy na frente do Node, limite de vídeo). Depois, dividir em fases de correção antes da Fase 17.
 
 ## Current Phase
-Phase 16
+Phase 16 (concluída — aguardando decisão)
 
 ## Phases
 
@@ -235,10 +235,11 @@ Phase 16
 
 
 ### Phase 16: Cobertura restante da auditoria
-- [ ] Auditar patrimônio, escalas, eventos, acolhimento, alertas, storage e serviços de sessão/auth ainda não revisados
-- [ ] Rodar a suíte de testes existente e registrar a linha de base
-- [ ] Demo: relatório de novos achados
-- **Status:** pending
+- [x] Auditar patrimônio, escalas, eventos, acolhimento, alertas, storage e serviços de sessão/auth ainda não revisados (4 subagentes em paralelo, só leitura)
+- [x] Rodar a suíte de testes existente e registrar a linha de base (127 arquivos, 1370 testes em `10816ac1`)
+- [x] Verificar pessoalmente os achados de maior risco (A1, A2, S1, S2, S6, escalas #11)
+- [x] Demo: relatório consolidado em `findings.md` — 48 achados, 10 altos
+- **Status:** complete
 
 
 ### Phase 17: Análise de segurança da aplicação (estática)
