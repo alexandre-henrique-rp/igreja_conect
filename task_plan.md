@@ -4,10 +4,10 @@
 Corrigir os bugs da auditoria do Igreja Conect (RR7 + Prisma + SQLite), em ordem de severidade e depois os itens de frontend/CSS, com cada fase entregando um incremento funcional e testável, escrevendo o teste que falha antes da correção (TDD).
 
 ## Next Step
-Aguardando o usuário: priorizar a correção dos 48 achados da Fase 16 (10 altos) e responder as decisões pendentes (escopo de visitante, RBAC de eventos/células, política de regerar escalas, proxy na frente do Node, limite de vídeo). Depois, dividir em fases de correção antes da Fase 17.
+Todas as 17 fases concluídas. Os achados das Fases 16 e 17 estão abertos e sem correção (consolidado no fim de `findings.md`). Próximo passo depende do usuário: responder se produção usa o mesmo `SESSION_SECRET` e as 5 decisões da Fase 16, e então abrir fases de correção começando pelos críticos (F-09, S1, S2) e pelas duas regressões (S6, escalas #11). Não fazer push enquanto `findings.md` descrever falhas abertas num repositório público.
 
 ## Current Phase
-Phase 16 (concluída — aguardando decisão)
+Concluído — aguardando decisão sobre as correções
 
 ## Phases
 
@@ -243,19 +243,19 @@ Phase 16 (concluída — aguardando decisão)
 
 
 ### Phase 17: Análise de segurança da aplicação (estática)
-- [ ] RBAC e IDOR em `app/routes/**` e `app/lib/*.server.ts`: cada loader/action chama `assertCan*` ou `requireRole` e aplica escopo ao registro acessado
-- [ ] Validação Zod em todas as fronteiras (rotas e `api/*`), com `.strict()` contra mass-assignment
-- [ ] Upload em `app/lib/storage/` e `app/routes/api/uploads*` (avatar e anexo): checagem de MIME e tamanho, path traversal, expiração de URL assinada em `api/files.$bucket`
-- [ ] Sessão em `app/lib/session.server.ts`: flags do cookie (httpOnly, sameSite, secure), TTL, regeneração no login, invalidação no logout e na troca de cargo
-- [ ] Rate limit e bloqueio de força bruta além do login (convite, busca, endpoints `api/*`)
-- [ ] Headers de segurança e CSP definidos no código da app (`root.tsx`, configuração do React Router, headers em rotas)
-- [ ] Segredos: nenhum segredo literal em `app/**`; `.env.example` contém apenas placeholders; nenhum segredo em logs
-- [ ] Exposição de erros: sem stack trace nem mensagem bruta do Prisma para o cliente
-- [ ] CSRF em todas as rotas e endpoints `api/*` que mutam dados
-- [ ] Revisão de dependências limitada ao que a app importa: versões com vulnerabilidade conhecida apenas a partir de `package.json` e lockfile (somente leitura, sem instalar)
-- [ ] Reconciliar com `docs/security-audit/relatorio-auditoria-seguranca.pdf` (F-01 a F-18): marcar cada um como confirmado, corrigido ou não verificado
-- [ ] Demo: relatório consolidado em `findings.md` com severidade, `arquivo:linha` e status verificado
-- **Status:** pending
+- [x] RBAC e IDOR em `app/routes/**` e `app/lib/*.server.ts` (Fases 16 e 17; F-01, F-05, F-07, N-4, N-5 abertos)
+- [x] Validação Zod em todas as fronteiras, contra mass-assignment — nenhum caminho de smuggle encontrado
+- [x] Upload em `app/lib/storage/` e `app/routes/api/uploads*` — A1–A13 da Fase 16
+- [x] Sessão em `app/lib/session.server.ts` — S3/S4 da Fase 16; regeneração no login correta
+- [x] Rate limit e força bruta além do login — X2 (`/login` sem limite de corpo); convite e URL assinada inviáveis de adivinhar
+- [x] Headers de segurança e CSP — X1: nenhum definido pela app
+- [x] Segredos — F-09 confirmado e **público no GitHub**; F-10 local; F-14 não procede
+- [x] Exposição de erros — X4 (6 ações com `err.message` cru)
+- [x] CSRF — nenhuma escrita em loader; X3 (`/api/*` fora da checagem de Origin do RR)
+- [x] Dependências — `pnpm audit --prod` filtrado pelo caminho de produção: `react-router`, `zod`, `sharp`, middleware do express
+- [x] Reconciliar F-01..F-18: 2 corrigidos, 4 não procedem, 2 parciais, 10 confirmados
+- [x] Demo: relatório consolidado em `findings.md`
+- **Status:** complete
 
 
 ## Decisions Made

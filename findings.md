@@ -1424,3 +1424,141 @@ consultas de membro fora de `escopoDeMembros` (eventos/células/config). As rota
 Segundo padrão: a guarda `date-convention.test.ts` não detecta `new Date(y,m,d)`,
 `toLocaleDateString` sem `timeZone` nem ISO local sem offset — três achados altos
 de data passaram por ela.
+
+---
+
+# Fase 17 — Análise estática de segurança
+
+## Segredos (F-09 a F-15) — verificados por mim, sem exibir valores
+
+| F | Sev. PDF | Status | Evidência |
+|---|---|---|---|
+| F-09 | crítica | **confirmado, severidade revista** | `.env.development` versionado desde `176f3774` (2026-06-15) e **publicado**: o repositório `github.com/alexandre-henrique-rp/igreja_conect` é público e lista o arquivo na raiz. O `SESSION_SECRET` dele tem o **mesmo hash** do `.env` local. Ver nota abaixo sobre o impacto real. |
+| F-10 | crítica | confirmado, **local** | `ADMIN_PASSWORD` do `.env` é literalmente `senha123`. O `.env` está no `.gitignore` e **nunca foi commitado** (`git log --all -- .env` vazio). Risco se o mesmo valor foi usado para semear produção. |
+| F-11 | alta | confirmado | `prisma/seed.ts:25` usa `?? "admin123"` fora de produção; em produção (`:283`) exige as variáveis. Fallback só vale fora de prod. |
+| F-12 | alta | confirmado no código, **inócuo na config atual** | `client.server.ts:59` honra `STORAGE_TLS_REJECT_UNAUTHORIZED=false` (MITM no S3). O `.env` tem `"false"`, mas `STORAGE_PROVIDER=local`, então o cliente S3 não é usado. |
+| F-13 | média | confirmado | `session.server.ts:45` (`"dev-only-not-secret"`) e `local-signed-url.server.ts:22` (`"dev-insecure-secret-change-me"`) — fallback fora de produção. |
+| F-14 | baixa | **não procede** | `.env.example` só tem placeholders (`GK` + zeros, secret de 64 zeros); hashes diferem do `.env` real. |
+| F-15 | baixa | confirmado | mesmo achado A10 da Fase 16 (`stack` e endpoint S3 em `rejectionDetails`). |
+
+### Impacto real do F-09
+
+O PDF diz "permite forjar sessões". **Não procede assim**: o cookie `__session`
+carrega só o `sid` assinado, e o `sid` é um UUID gerado pelo banco
+(`session.server.ts:107`). Conhecer o segredo não cria uma sessão válida;
+seria preciso também adivinhar um `sid` existente.
+
+O mesmo segredo, porém, protege outras duas coisas, e aí o vazamento importa:
+
+1. **URLs assinadas do storage local** (`local-signed-url.server.ts:17`, e o
+   `.env` usa `STORAGE_PROVIDER=local`). Com o segredo, qualquer pessoa assina
+   uma URL com validade arbitrária para qualquer `bucket/key`. A chave é o
+   sha256 do conteúdo; quem conhece um arquivo (ou recebe o sha256 de
+   `/api/uploads/:id`, que o devolve) lê o original e as variants.
+2. **HMAC dos IPs da auditoria** (`audit.server.ts:52`, `${SESSION_SECRET}:ip-hash`).
+   Com a chave, os 2³² IPv4 voltam a ser revertidos por força bruta — anula a
+   correção LGPD da Fase 10.
+
+Se produção usa esse mesmo valor, é preciso **rotacionar** e dar chaves separadas
+a sessão, URL assinada e IP. Remover o arquivo do git não basta: o valor já está
+no histórico público.
+
+## Dependências (`pnpm audit --prod`, só consulta)
+
+65 alertas (2 críticos, 24 altos). Filtrados pelo que roda em produção
+(`react-router-serve` → express):
+
+| Pacote | Instalado | Corrige em | Por que importa aqui |
+|---|---|---|---|
+| `react-router` / `@react-router/*` | 7.16.0 | ≥ 7.18.5 | DoS não autenticado (2), prototype pollution no deserializador turbo-stream, ReDoS em `matchPath`, **open redirect via tab em `redirect()`** (soma com o S2 do `safeNext`), CSRF por Origin cross-scheme |
+| `zod` | 4.4.3 | ≥ 4.6.6 | exaustão de memória validando coleções grandes — toda action valida com zod |
+| `sharp` | 0.35.3 | ≥ 0.35.5 | libheif e librsvg — processa imagem enviada por usuário |
+| `compression` | 1.8.1 | ≥ 1.8.2 | DoS por vazamento de memória (via `@react-router/serve`) |
+| `body-parser` | 1.20.5 | ≥ 1.20.9 | DoS por bytes após corpo comprimido (via express) |
+| `morgan` | 1.11.0 | ≥ 1.12.1 | log forging/injection |
+| `proxy-addr` | 2.0.7 | ≥ 2.0.8 | crítico, mas só com `trust proxy` por sub-rede; `@react-router/serve` não configura `trust proxy` → **não se aplica** |
+
+Fora do caminho de produção: `hono`, `@hono/node-server`, `mysql2`, `effect`,
+`valibot` entram por `prisma`/`@prisma/dev` (CLI e Studio; o app usa SQLite).
+`cross-spawn` (crítico) só afeta Windows.
+
+## Observação sobre os arquivos de auditoria
+
+O GitHub já mostra `findings.md`, `progress.md` e `task_plan.md` na raiz, numa
+versão antiga. Os 21 commits desta auditoria **não foram enviados**
+(`origin/master...HEAD` = `0 21`). O `findings.md` atual descreve como explorar
+vulnerabilidades ainda abertas; publicá-lo num repositório público antes das
+correções entrega o roteiro.
+
+## Reconciliação F-01..F-08, F-16..F-18 (subagente, 5m)
+
+| F | Sev. PDF | Status | Evidência atual | Commit |
+|---|---|---|---|---|
+| F-01 | alta | **confirmado** | `membros._index.tsx:88-95` KPIs com `baseWhere = {}`; `:100-104` lista global de discipuladores | — |
+| F-02 | baixa | corrigido | `api/search.ts:38,57`, `members.server.ts:278-295` | `606d10c0`, `dee513f4` |
+| F-03 | crítica | corrigido (ressalvas = S4/S11 da Fase 16) | `recuperar-senha.tsx` sem action; `convite.server.ts:127-157` | `6b042f0e`, `80697cb2` |
+| F-04 | média | parcial | `clientIP` saiu; resta o 1º valor do XFF (= S5) em `login.tsx:72-75` e `logout.tsx:35-38` | `dac2ea0b` |
+| F-05 | baixa | **confirmado e pior** | `ministerios.$id.tsx:62-97`: loader sem RBAC devolve vinculados com cargo e 100 membros da igreja a qualquer sessão | — |
+| F-06 | baixa | não procede | transferências: gate de módulo e 404 corretos; single-tenant | — |
+| F-07 | baixa | parcial | loader certo; **action** `financeiro.lancamentos.$id.tsx:134-186` deixa SECRETARIO mudar status de DÍZIMO; anexo = A1 | — |
+| F-08 | baixa | não procede | caixa: gate + filtro de DÍZIMO no service; só a contagem `lancamentosMes` vaza (`caixas.server.ts:286-288`) | — |
+| F-16 | baixa | não procede (testado com 10 payloads em jsdom) | `membros.$id.tsx:266-291` escapa antes de formatar; único outro `dangerouslySetInnerHTML` é o script de tema estático em `root.tsx:37` | — |
+| F-17 | baixa | confirmado (sem falha explorável hoje) | sem lib de sanitização | — |
+| F-18 | baixa | confirmado, sem impacto prático | `worker.server.ts:287,357`; `audit.server.ts:134` loga erro bruto do Prisma | — |
+
+Novos: N-4 **SECRETARIO deduz o total de dízimos do mês** no dashboard
+(`dashboard.server.ts:204-209,239-240` — `movimentoMes` sem o filtro que
+`fluxoWhere` aplica; diferença entre entradas do mês e o gráfico = dízimos),
+N-5 ficha do membro carrega `discipulos`/`ministeriosMembro` sem escopo
+(`membros.$id.tsx:94-98,111-118`), N-3 `getBlockedIPs` mostra ao admin os
+e-mails de quem tentou entrar. N-1/N-2 coincidem com F-05 e S4.
+
+## Verificações transversais (subagente, 6m)
+
+| # | Check | Sev. | Local | Resumo | Evidência |
+|---|---|---|---|---|---|
+| X1 | headers | média | `root.tsx:28-48`; sem `entry.server.tsx` | nenhum header de segurança: sem CSP, `frame-ancestors`/X-Frame-Options, HSTS, Referrer-Policy, Permissions-Policy; `/login` pode ser emoldurado para phishing e ações autenticadas sofrem clickjacking a partir de qualquer subdomínio irmão (same-site) | leitura |
+| X2 | brute force | média | `public/login.tsx:66,94` | `/login` (anônimo) faz `request.formData()` sem limite de tamanho antes de tudo → OOM do processo único; cada POST bloqueado ainda grava em `AuditLog` → crescimento ilimitado do SQLite | leitura |
+| X3 | CSRF | baixa–média | `react-router.config.ts:12-16` + `app/routes/api/*` | checagem de Origin do RR 7.16 (`throwIfPotentialCSRFAttack`) não roda em resource routes; mutações em `/api/*` dependem só de `SameSite=Lax`, que não barra subdomínio irmão | leitura do fonte do RR |
+| X4 | erros | baixa | `estoque.$id.{retorno,baixa,manutencao,movimentar}.tsx`, `estoque.novo.tsx:48`, `financeiro.lancamentos.novo.tsx:145-148` | `err.message` cru do Prisma no payload (`Invalid prisma.manutencaoAtivo.findUniqueOrThrow()… Argument id must not be null`) | formato executado |
+| X5 | brute force | baixa | `api/uploads.ts:43,61-66,86` | = A7 (upload em memória), só staff | leitura |
+| X6 | brute force | baixa | `rate-limit.server.ts:58` | = S6 (desbloquear IP) | leitura |
+
+Verificado e correto: **nenhum mass assignment** (services montam `data` campo a
+campo; `.strict()` onde há spread; zod remove chaves extras — executado);
+**nenhuma escrita em loader** (CSRF por GET); convite e URL assinada inviáveis de
+adivinhar; ErrorBoundary raiz só mostra stack em DEV.
+
+---
+
+# Consolidado das Fases 16 e 17 (ainda sem correção)
+
+Por decisão do usuário, a Fase 17 seguiu sem corrigir a Fase 16. Somando as duas,
+**não deduplicado de forma exaustiva**, os itens abertos de maior risco são:
+
+**Críticos / agir antes de publicar qualquer coisa**
+1. F-09 — `SESSION_SECRET` em `.env.development` **público no GitHub**, igual ao
+   do `.env`; protege URL assinada de arquivo e HMAC de IP. Rotacionar se produção
+   usa o mesmo valor; separar as três chaves.
+2. S1 — `senhaHash`, e-mail, telefone e endereço do responsável pelo acolhimento
+   no loader de `/app/config/acolhimento`, para qualquer sessão.
+3. S2 + `react-router` < 7.18.3 — open redirect pós-login (`/\evil.com`, tab).
+
+**Altos**
+- Vazamento de cadastro sem RBAC/escopo: F-05 (`ministerios.$id`), eventos/células
+  (#1 Fase 16), F-01 (KPIs de `/app/membros`), N-5 (ficha do membro).
+- Dízimo exposto ao SECRETARIO: A1 (anexo), F-07 (status), N-4 (total no dashboard), A4.
+- A2 — vínculo de upload alheio com exclusão física do arquivo anterior.
+- X2 — `/login` anônimo sem limite de corpo (OOM) e gravando no banco.
+- Datas: evento no fuso do processo, lista de escalas no dia anterior, regeração
+  duplicando escalas.
+- Escalas: regeração apaga REALIZADAS e editadas; LIDER escreve onde só é membro.
+- Dependências: `react-router` 7.16.0 (DoS não autenticado, prototype pollution),
+  `zod` 4.4.3, `sharp` 0.35.3.
+
+**Regressões minhas a corrigir primeiro**: S6/X6 (desbloquear IP, Fase 13) e
+escalas #11 (SECRETARIO no loader de edição, Fase 14).
+
+**Decisões pendentes do usuário** (da Fase 16): RBAC de eventos/células vs matriz,
+escopo do visitante, política de regerar escalas, número de proxies na frente do
+Node, limite de vídeo. **Nova:** produção usa o mesmo `SESSION_SECRET`?

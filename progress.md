@@ -215,3 +215,12 @@ Respondidas durante a execução da suíte, serão aplicadas em seguida:
   (2) escalas/geração/disponibilidade/funções, (3) storage e rotas `/api/*`,
   (4) acolhimento/alertas/config e sessão/auth.
 - Nenhuma correção antes do relatório consolidado e da decisão do usuário.
+
+## Fase 17 — Análise estática de segurança (concluída)
+- Segredos verificados sem exibir valores: `.env.development` com `SESSION_SECRET`
+  público no GitHub e igual ao do `.env`.
+- Reconciliação do PDF: 2 corrigidos, 4 não procedem, 2 parciais, 10 confirmados.
+- Novos: sem headers de segurança, `/login` sem limite de corpo, `/api/*` fora da
+  checagem de Origin, `err.message` cru em 6 ações, dízimo dedutível no dashboard.
+- `pnpm audit --prod`: 65 alertas; no caminho de produção, react-router, zod, sharp.
+- Nada corrigido; nada enviado ao remoto (21+ commits locais).
