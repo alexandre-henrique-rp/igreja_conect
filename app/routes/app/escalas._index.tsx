@@ -10,6 +10,7 @@ import {
   adicionarVoluntario,
   atualizarStatus,
   listarEscalas,
+  podeEscreverEscalas,
   removerVoluntario,
 } from "~/lib/escalas.server";
 import { gerarEscalasTodosMinisterios } from "~/lib/gerarEscalas.server";
@@ -36,7 +37,6 @@ function getIcon(nome: string): string {
 }
 
 const CAN_GERAR_TODOS = ["ADMIN", "PASTOR", "SECRETARIO"] as const;
-const CAN_EDIT = ["ADMIN", "PASTOR", "SECRETARIO", "LIDER_MINISTERIO"] as const;
 
 export function meta(_args: Route.MetaArgs) {
   return [{ title: "Escalas · Igreja Conect" }];
@@ -51,7 +51,7 @@ export async function loader({ context, request }: Route.LoaderArgs) {
     user.cargo != null &&
     (CAN_GERAR_TODOS as readonly string[]).includes(user.cargo);
   const canEdit =
-    user.cargo != null && (CAN_EDIT as readonly string[]).includes(user.cargo);
+    podeEscreverEscalas(user);
 
   const membros = canEdit
     ? await prisma.membro.findMany({
@@ -129,7 +129,7 @@ export async function action({ context, request }: Route.ActionArgs) {
   if (!user) throw new Response("Não autenticado.", { status: 401 });
 
   const canEdit =
-    user.cargo != null && (CAN_EDIT as readonly string[]).includes(user.cargo);
+    podeEscreverEscalas(user);
   if (!canEdit) throw new Response("Sem permissão.", { status: 403 });
 
   const formData = await request.formData();

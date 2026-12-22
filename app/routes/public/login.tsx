@@ -27,7 +27,7 @@ import { verifyCredentials } from "~/lib/auth.server";
 import { LoginSchema } from "~/lib/schemas/auth";
 import { safeLog, logAction } from "~/lib/audit.server";
 import { createSession, getUserFromRequest, serializeSessionCookie } from "~/lib/session.server";
-import { checkRateLimit } from "~/lib/rate-limit.server";
+import { chaveDeEmail, chaveDeIp, checkRateLimit } from "~/lib/rate-limit.server";
 
 /**
  * Loader: redireciona para `/app` (ou `?next`) se o visitante já tem
@@ -81,7 +81,7 @@ export async function action({ request }: Route.ActionArgs) {
   // único "unknown" trancaria a aplicação inteira por uma hora depois de três
   // senhas erradas de qualquer pessoa.
   const rateLimitKey =
-    ip !== "unknown" ? `ip:${ip}` : `email:${emailBruto || "desconhecido"}`;
+    ip !== "unknown" ? chaveDeIp(ip) : chaveDeEmail(emailBruto || "desconhecido");
 
   const rl = checkRateLimit(rateLimitKey);
   if (!rl.allowed) {
@@ -182,15 +182,37 @@ export async function action({ request }: Route.ActionArgs) {
 }
 
 /**
- * Garante que `next` é um path interno (anti-open-redirect). Aceita
- * apenas paths iniciados em `/` que **não** começam com `//` (que
- * seria uma URL absoluta). Se inválido, retorna `/app`.
+ * Garante que `next` é um caminho interno (anti-open-redirect).
+ *
+ * Checar só o texto não basta. O parser de URL do navegador (WHATWG) trata `\`
+ * como `/` em http(s) e descarta tab e quebra de linha, então `/\evil.com` e
+ * `/\t/evil.com` passavam por "começa com `/` e não com `//`" e viravam
+ * `//evil.com` no `Location`. A regra agora é:
+ *
+ * 1. Recusar `\`, espaço e caracteres de controle: nenhum caminho legítimo do
+ *    app os contém sem estar codificado.
+ * 2. Resolver com o mesmo parser do navegador contra uma origem fictícia e
+ *    exigir que a origem não mude.
+ * 3. Devolver o caminho já normalizado pelo parser, não o texto original.
+ *
+ * Qualquer falha devolve `/app`.
  */
 function safeNext(next: string | null): string {
-  if (!next) return "/app";
-  if (!next.startsWith("/")) return "/app";
-  if (next.startsWith("//")) return "/app";
-  return next;
+  const PADRAO = "/app";
+  if (!next) return PADRAO;
+  if (!next.startsWith("/") || next.startsWith("//")) return PADRAO;
+  // eslint-disable-next-line no-control-regex
+  if (/[\\\s\u0000-\u001f\u007f]/.test(next)) return PADRAO;
+
+  const ORIGEM = "http://origem-interna.invalid";
+  let url: URL;
+  try {
+    url = new URL(next, ORIGEM);
+  } catch {
+    return PADRAO;
+  }
+  if (url.origin !== ORIGEM) return PADRAO;
+  return `${url.pathname}${url.search}${url.hash}`;
 }
 
 /**

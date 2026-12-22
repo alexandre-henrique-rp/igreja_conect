@@ -4,7 +4,8 @@
  * **RN-MEM-05:** Apenas ADMIN pode alterar a configuração.
  * SECRETARIO e demais cargos podem VISUALIZAR mas NÃO editar.
  *
- * **Loader:** retorna config atual para qualquer autenticado.
+ * **Loader:** exige cargo (403 sem cargo) e devolve só `id`/`nome` do
+ * responsável — nunca o registro inteiro do membro.
  * ADMIN também recebe membros/ministérios para editar.
  *
  * @see app/lib/config.server.ts (getConfigAcolhimento, updateConfigAcolhimento)
@@ -16,7 +17,7 @@ import { prisma } from "~/db/prisma.server";
 import { userContext } from "~/lib/user-context";
 import { getConfigAcolhimento, updateConfigAcolhimento } from "~/lib/config.server";
 import { ConfigAcolhimentoSchema } from "~/lib/schemas/config";
-import { assertIsAdmin } from "~/lib/rbac.server";
+import { assertCanWriteMembers, assertIsAdmin } from "~/lib/rbac.server";
 import { ConfigAcolhimentoCard, type ConfigAcolhimento } from "~/components/ConfigAcolhimentoCard";
 import { FormConfigAcolhimento, type MembroCargo } from "~/components/FormConfigAcolhimento";
 
@@ -33,6 +34,9 @@ export async function loader({ context }: Route.LoaderArgs) {
   if (!user) {
     throw new Response("Não autenticado.", { status: 401 });
   }
+  // Tela administrativa: quem não tem cargo não vê a configuração. Antes
+  // bastava estar autenticado.
+  assertCanWriteMembers(user);
 
   const canEdit = user.cargo === "ADMIN";
   const [config, membros, ministerios] = await Promise.all([

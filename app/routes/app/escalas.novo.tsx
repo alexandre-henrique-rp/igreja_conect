@@ -6,14 +6,13 @@ import { useState, useRef, useEffect } from "react";
 import { Form, Link, useNavigation, redirect, data } from "react-router";
 import type { Route } from "./+types/escalas.novo";
 import { userContext } from "~/lib/user-context";
-import { criarEscala, adicionarVoluntario } from "~/lib/escalas.server";
+import { criarEscala, adicionarVoluntario, podeEscreverEscalas } from "~/lib/escalas.server";
 import type { CriarEscalaInput } from "~/lib/escalas.server";
 import { prisma } from "~/db/prisma.server";
 import { z } from "zod";
 import { Button, Input, Select, Breadcrumb, BreadcrumbItem, BreadcrumbSeparator } from "~/components/ds";
 
 /** Cargos autorizados a gerenciar escalas. */
-const CAN_MANAGE = ["ADMIN", "PASTOR", "SECRETARIO", "LIDER_MINISTERIO"] as const;
 
 const escalaSchema = z.object({
   ministerioId: z.string().min(1, "Ministério é obrigatório"),
@@ -53,7 +52,7 @@ export async function loader({ context }: Route.LoaderArgs) {
     throw new Response("Não autenticado.", { status: 401 });
   }
 
-  const canEdit = user.cargo != null && (CAN_MANAGE as readonly string[]).includes(user.cargo);
+  const canEdit = podeEscreverEscalas(user);
   if (!canEdit) {
     throw new Response("Sem permissão para criar escalas.", { status: 403 });
   }
@@ -112,7 +111,7 @@ export async function action({ request, context }: Route.ActionArgs) {
     throw new Response("Não autenticado.", { status: 401 });
   }
 
-  const canEdit = user.cargo != null && (CAN_MANAGE as readonly string[]).includes(user.cargo);
+  const canEdit = podeEscreverEscalas(user);
   if (!canEdit) {
     throw new Response("Sem permissão para criar escalas.", { status: 403 });
   }

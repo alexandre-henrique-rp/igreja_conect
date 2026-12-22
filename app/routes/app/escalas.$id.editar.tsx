@@ -35,6 +35,7 @@ import {
   buscarEscala,
   editarEscala,
   removerVoluntario,
+  podeEscreverEscalas,
 } from "~/lib/escalas.server";
 import {
   EscalaEditarSchema,
@@ -44,8 +45,6 @@ import {
 } from "~/lib/schemas/escalas";
 import { userContext } from "~/lib/user-context";
 import type { Route } from "./+types/escalas.$id.editar";
-
-const CARGOS_EDITAR = ["ADMIN", "PASTOR", "LIDER_MINISTERIO"];
 
 const STATUS_TONE = {
   PENDENTE: "warning",
@@ -71,8 +70,8 @@ export function meta({ data }: Route.MetaArgs) {
 export async function loader({ params, context }: Route.LoaderArgs) {
   const user = context.get(userContext);
   if (!user) throw new Response("Não autenticado.", { status: 401 });
-  if (!user.cargo || !CARGOS_EDITAR.includes(user.cargo)) {
-    throw new Response("Apenas ADMIN, PASTOR ou LIDER_MINISTERIO podem editar escalas.", { status: 403 });
+  if (!podeEscreverEscalas(user)) {
+    throw new Response("Seu perfil não pode editar escalas.", { status: 403 });
   }
 
   try {

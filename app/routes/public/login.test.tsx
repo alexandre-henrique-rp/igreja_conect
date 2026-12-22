@@ -200,6 +200,53 @@ async function tentar(
   return unwrap(res);
 }
 
+/**
+ * Open redirect pós-login (Fase 18).
+ *
+ * `safeNext` recusava `//evil.com`, mas o parser de URL do navegador (WHATWG)
+ * trata `\` como `/` em http(s) e descarta tab e quebra de linha. Por isso
+ * `/\evil.com` e `/\t/evil.com` passavam pela checagem de texto e viravam
+ * `//evil.com` no navegador: depois do login, a vítima ia parar no site do
+ * atacante. Serve para phishing do tipo "sua sessão expirou, entre de novo".
+ */
+describe("login — next só aceita caminho interno", () => {
+  async function destinoDepoisDoLogin(next: string): Promise<string | null> {
+    const res = await action({
+      request: makeFormRequest(
+        { email: "admin-test@igreja.local", senha: "senha-correta-123" },
+        `http://localhost/login?next=${encodeURIComponent(next)}`,
+      ),
+    } as Parameters<typeof action>[0]);
+    return unwrap(res).headers.get("Location");
+  }
+
+  it.each([
+    ["/\\evil.com"],
+    ["/\\/evil.com"],
+    ["\\\\evil.com"],
+    ["/\t/evil.com"],
+    ["/ /evil.com"],
+    ["https://evil.com/app"],
+    ["javascript:alert(1)"],
+    ["//evil.com"],
+  ])("recusa %j e manda para /app", async (next) => {
+    const location = await destinoDepoisDoLogin(next);
+    expect(location).toBe("/app");
+    // O que importa é onde o navegador vai parar, não o texto do header.
+    expect(new URL(location!, "https://igreja.app").origin).toBe(
+      "https://igreja.app",
+    );
+  });
+
+  it.each([
+    ["/app/membros", "/app/membros"],
+    ["/app/membros?page=2&tipo=VISITANTE", "/app/membros?page=2&tipo=VISITANTE"],
+    ["/app/financeiro#extrato", "/app/financeiro#extrato"],
+  ])("preserva caminho interno %j", async (next, esperado) => {
+    expect(await destinoDepoisDoLogin(next)).toBe(esperado);
+  });
+});
+
 describe("login — rate limit por IP", () => {
   const IP = { "x-forwarded-for": "10.0.0.99" };
   const ERRADA = { email: "admin-test@igreja.local", senha: "errada-999" };

@@ -24,16 +24,23 @@ const CONFIG_ACOLHIMENTO_ID = "singleton";
  * Busca a configuração de acolhimento atual.
  *
  * @description SELECT na primeira linha de `configuracoes_gerais`.
- * @returns {Promise<Prisma.ConfiguracaoGeralGetPayload<{ include: { responsavelMembro: true; responsavelMinisterio: true } }> | null>}
- *   Configuração encontrada ou null se não existir.
+ * @returns Configuração com `id`/`nome` do responsável (nunca o registro inteiro do membro), ou `null`.
  * @example
  *   const config = await getConfigAcolhimento();
  */
 export async function getConfigAcolhimento() {
+  // `select` explícito, nunca `include: { relacao: true }`. O `include` trazia
+  // todos os campos escalares do `Membro` responsável — `senhaHash`, e-mail,
+  // telefone, endereço — e o loader da tela serializava o objeto inteiro para
+  // qualquer sessão. A tela e o alerta só usam `id` e `nome`.
   return prisma.configuracaoGeral.findFirst({
-    include: {
-      responsavelMembro: true,
-      responsavelMinisterio: true,
+    select: {
+      id: true,
+      responsavelVisitanteTipo: true,
+      responsavelMembroId: true,
+      responsavelMinisterioId: true,
+      responsavelMembro: { select: { id: true, nome: true } },
+      responsavelMinisterio: { select: { id: true, nome: true } },
     },
   });
 }

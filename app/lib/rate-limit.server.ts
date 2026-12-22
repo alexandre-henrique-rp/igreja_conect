@@ -18,6 +18,49 @@ const MAX_FAILS = 3;
 // notação `[::1]`). Tamanho máximo típico de um IP escrito é ≤ 45 chars.
 const IP_VALIDATION_REGEX = /^[0-9a-fA-F.:[\]]+$/;
 const IP_MAX_LEN = 64;
+const EMAIL_MAX_LEN = 254;
+
+/**
+ * Formato das chaves de rate limit — **definido só aqui**.
+ *
+ * Na Fase 13 o login passou a montar `ip:<ip>` e `email:<email>` por conta
+ * própria, enquanto `unblockIP` continuou esperando um IP puro. O painel do
+ * ADMIN reenviava a chave com prefixo, a validação a recusava em silêncio e
+ * ninguém era desbloqueado. Login, painel e desbloqueio agora usam estas
+ * funções, e o formato não pode mais divergir.
+ */
+export function chaveDeIp(ip: string): string {
+  return `ip:${ip}`;
+}
+
+/** Chave por e-mail, normalizado (sem espaços nas pontas, minúsculas). */
+export function chaveDeEmail(email: string): string {
+  return `email:${email.trim().toLowerCase()}`;
+}
+
+type ChaveDecodificada = { tipo: "ip" | "email"; valor: string };
+
+/** Decodifica e valida uma chave; `null` se não estiver no formato. */
+function decodificarChave(chave: unknown): ChaveDecodificada | null {
+  if (typeof chave !== "string") return null;
+  if (chave.startsWith("ip:")) {
+    const valor = chave.slice(3);
+    if (!valor || valor.length > IP_MAX_LEN || !IP_VALIDATION_REGEX.test(valor)) {
+      return null;
+    }
+    return { tipo: "ip", valor };
+  }
+  if (chave.startsWith("email:")) {
+    const valor = chave.slice(6);
+    // Sem espaço nem controle: a chave vem de um campo de formulário.
+    // eslint-disable-next-line no-control-regex
+    if (!valor || valor.length > EMAIL_MAX_LEN || /[\s\u0000-\u001f\u007f]/.test(valor)) {
+      return null;
+    }
+    return { tipo: "email", valor };
+  }
+  return null;
+}
 
 type Bucket = { count: number; firstAt: number };
 const buckets = new Map<string, Bucket>();
@@ -28,27 +71,24 @@ export function resetRateLimit(): void {
 }
 
 /**
- * Remove o bucket de um IP específico (desbloqueio manual via admin).
+ * Remove o bucket de uma chave (desbloqueio manual via admin).
  *
- * **Camada 3 (defense in depth):** este service é gateado internamente — se
- * `user` for fornecido, exige-se ADMIN antes de mutar o estado. A checagem
- * na action (camada 2) já garante isso, mas mantemos a duplicata para que
- * qualquer chamada futura (test, CLI, outro service) não consiga desbloquear
- * IPs sem privilégio.
+ * Recebe a **chave completa** devolvida por `getBlockedIPs` (`ip:<ip>` ou
+ * `email:<email>`). Chave fora do formato é ignorada — `buckets.delete` é
+ * idempotente e aceitar lixo só polui o log.
  *
- * **Validação:** input que não pareça IP (regex whitelist) é silenciosamente
- * ignorado — `buckets.delete` é idempotente e aceitar lixo só polui o log.
+ * **Camada 3 (defense in depth):** se `user` for fornecido, exige ADMIN antes
+ * de mutar o estado. A action já checa, mas qualquer chamada futura (teste,
+ * CLI, outro service) também fica protegida.
  *
- * **Audit (LGPD art. 46):** quando `user` é fornecido, persiste evento
- * `ratelimit.unblock` com `ipHash` HMAC-SHA256 (raw IP não entra na allowlist
- * de `safeLog`, então não chega ao log).
+ * **Audit (LGPD art. 46):** com `user`, persiste `ratelimit.unblock`. Para
+ * chave de IP, o IP vai para `logAction`, que grava só o HMAC. Para chave de
+ * e-mail, o e-mail **não** é gravado: fica só o tipo.
  *
- * @param {string} ip - IP bruto do request (validado por regex).
- * @param {SessionUser} [user] - Admin que executou o unblock (opcional
- *   para compatibilidade com testes/migration; omitir em produção é proibido
- *   pela camada 2 da action).
+ * @param {string} chave - Chave completa, como em `getBlockedIPs()[n].chave`.
+ * @param {SessionUser} [user] - Admin que executou (omitir só em teste).
  */
-export function unblockIP(ip: string, user?: SessionUser): void {
+export function unblockIP(chave: string, user?: SessionUser): void {
   // Gate de role (camada 3)
   if (user && user.cargo !== "ADMIN") {
     throw new Response(
@@ -57,17 +97,10 @@ export function unblockIP(ip: string, user?: SessionUser): void {
     );
   }
 
-  // Validação de input (defesa contra string lixo)
-  if (
-    !ip ||
-    typeof ip !== "string" ||
-    ip.length > IP_MAX_LEN ||
-    !IP_VALIDATION_REGEX.test(ip)
-  ) {
-    return;
-  }
+  const decodificada = decodificarChave(chave);
+  if (!decodificada) return;
 
-  buckets.delete(ip);
+  buckets.delete(chave);
 
   // Audit log (best-effort — não bloqueia a operação se falhar)
   if (user) {
@@ -75,8 +108,11 @@ export function unblockIP(ip: string, user?: SessionUser): void {
       event: "ratelimit.unblock",
       actorId: user.id,
       actorRole: user.cargo,
-      ip,
-      details: JSON.stringify({ reason: "admin_manual_override" }),
+      ip: decodificada.tipo === "ip" ? decodificada.valor : null,
+      details: JSON.stringify({
+        reason: "admin_manual_override",
+        ...(decodificada.tipo === "email" ? { tipo: "email" } : {}),
+      }),
     }).catch((err) => {
       console.error("rate-limit.server: falha ao logar unblockIP", err);
     });
@@ -86,19 +122,38 @@ export function unblockIP(ip: string, user?: SessionUser): void {
 /**
  * Retorna lista de IPs bloqueados (para UI admin).
  */
-export function getBlockedIPs(): Array<{ ip: string; count: number; firstAt: number; retryAfter: number }> {
-  const now = Date.now();
-  const blocked: Array<{ ip: string; count: number; firstAt: number; retryAfter: number }> = [];
+export type Bloqueio = {
+  /** Chave completa, para devolver a `unblockIP`. */
+  chave: string;
+  tipo: "ip" | "email";
+  /** Valor legível, sem o prefixo interno, para exibir no painel. */
+  rotulo: string;
+  count: number;
+  firstAt: number;
+  retryAfter: number;
+};
 
-  for (const [ip, bucket] of buckets) {
+export function getBlockedIPs(): Bloqueio[] {
+  const now = Date.now();
+  const blocked: Bloqueio[] = [];
+
+  for (const [chave, bucket] of buckets) {
     if (now - bucket.firstAt > WINDOW_MS) {
-      buckets.delete(ip);
+      buckets.delete(chave);
       continue;
     }
-    if (bucket.count >= MAX_FAILS) {
-      const retryAfter = Math.ceil((WINDOW_MS - (now - bucket.firstAt)) / 1000);
-      blocked.push({ ip, count: bucket.count, firstAt: bucket.firstAt, retryAfter: Math.max(1, retryAfter) });
-    }
+    if (bucket.count < MAX_FAILS) continue;
+    const decodificada = decodificarChave(chave);
+    if (!decodificada) continue;
+    const retryAfter = Math.ceil((WINDOW_MS - (now - bucket.firstAt)) / 1000);
+    blocked.push({
+      chave,
+      tipo: decodificada.tipo,
+      rotulo: decodificada.valor,
+      count: bucket.count,
+      firstAt: bucket.firstAt,
+      retryAfter: Math.max(1, retryAfter),
+    });
   }
 
   return blocked;

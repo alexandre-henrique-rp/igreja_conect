@@ -4,10 +4,10 @@
 Corrigir os bugs da auditoria do Igreja Conect (RR7 + Prisma + SQLite), em ordem de severidade e depois os itens de frontend/CSS, com cada fase entregando um incremento funcional e testável, escrevendo o teste que falha antes da correção (TDD).
 
 ## Next Step
-Todas as 17 fases concluídas. Os achados das Fases 16 e 17 estão abertos e sem correção (consolidado no fim de `findings.md`). Próximo passo depende do usuário: responder se produção usa o mesmo `SESSION_SECRET` e as 5 decisões da Fase 16, e então abrir fases de correção começando pelos críticos (F-09, S1, S2) e pelas duas regressões (S6, escalas #11). Não fazer push enquanto `findings.md` descrever falhas abertas num repositório público.
+Fase 19: controle de acesso e escopo de dados, começando por F-05 (loader de `ministerios.$id` sem RBAC).
 
 ## Current Phase
-Concluído — aguardando decisão sobre as correções
+Phase 19
 
 ## Phases
 
@@ -284,3 +284,53 @@ Concluído — aguardando decisão sobre as correções
 |-------|------------|
 | Os IDs C1, A1–A10, M1–M14 e B1–B3 não aparecem em nenhum arquivo do workspace | Os itens foram registrados a partir do brief do usuário, marcados como não reverificados em findings.md |
 | O relatório em `docs/security-audit/relatorio-auditoria-seguranca.pdf` usa outra numeração (F-01 a F-18, categorias C1–C5) | Registrado em findings.md como fonte separada, sem mesclar IDs |
+
+### Phase 18: Críticos e regressões
+- [x] S1: `getConfigAcolhimento` com `select` explícito (só `id`/`nome` do responsável); loader exige cargo — único `include` de `Membro` inteiro no projeto
+- [x] S2: `safeNext` recusa `\`, espaço e controle e valida com o parser WHATWG; nenhum outro redirect usa entrada do usuário
+- [x] S6: formato da chave de rate limit só em `chaveDeIp`/`chaveDeEmail`; painel envia a chave completa e mostra rótulo; e-mail não vai para a auditoria
+- [x] Escalas #11: `podeEscreverEscalas` exportado do service, usado pelas três rotas (eram três listas locais)
+- [x] F-09/F-13: `secrets.server.ts` — chaves separadas `SESSION_SECRET`, `STORAGE_SIGNING_SECRET`, `IP_HASH_SECRET`, sem fallback, diferentes entre si, validadas no boot; `.env.development` fora do git e `.env.*` no `.gitignore`; segredos locais regenerados
+- [x] Testes: 2 de vazamento, 11 de redirect, 6 de desbloqueio (incluindo o caminho do painel), 5 de edição de escala, 13 de segredos; reversão provada em S1, S6 e #11
+- [x] Demo: `npm test` verde — 129 arquivos, 1405 testes
+- **Status:** complete
+
+### Phase 19: Controle de acesso e escopo de dados
+- [ ] F-05: loader de `ministerios.$id` com RBAC e escopo
+- [ ] F-01: KPIs e lista de discipuladores de `/app/membros` com `escopoDeMembros`
+- [ ] Loaders de `eventos.novo`, `celulas.novo`, `celulas.$id.editar` com RBAC e escopo; e-mail em `celulas.$id` (#5); N-5 ficha do membro
+- [ ] Dízimo para SECRETARIO: A1 (anexo), F-07 (status), N-4 (dashboard), A4 (`/api/uploads/:id`)
+- [ ] A2: vínculo de upload valida dono, contexto, kind e `deletedAt`; A5 FINANCEIRO anexa comprovante
+- **Status:** in_progress
+
+### Phase 20: Sessão, login e endpoints públicos
+- [ ] S3: sessão vencida por inatividade é recusada
+- [ ] S4/S11: senha definida por convite derruba sessões; convite novo revoga os anteriores
+- [ ] X2: `/login` rejeita corpo grande antes de ler; não grava `AuditLog` a cada bloqueio
+- [ ] X3: `/api/*` mutáveis checam Origin
+- [ ] S5: rate limit por IP+e-mail e IP de proxy confiável — **depende do número de proxies**
+- **Status:** pending
+
+### Phase 21: Datas
+- [ ] Evento gravado no fuso de São Paulo (#2); patrimônio com `formatCalendarDateBR` (#3)
+- [ ] Escalas: lista e geração em meia-noite UTC, migração das 03:00Z (#2, #3)
+- [ ] Guarda de convenção detecta `new Date(y,m,d)`, `toLocaleDateString` sem `timeZone` e ISO local sem offset
+- **Status:** pending
+
+### Phase 22: Regras de escalas
+- [ ] LIDER escreve só onde lidera (#4, #8, #12); regeração preserva o que não deve ser apagado (#1) — **depende de decisão**
+- [ ] Geração em transação (#5); sorteio sem repetir membro e respeitando função (#6)
+- [ ] `adicionarVoluntario` valida ministério, indisponibilidade e status (#7); CANCELADA terminal (#10); criação atômica (#9); erros tratados (#13, #14)
+- **Status:** pending
+
+### Phase 23: Headers, dependências e erros
+- [ ] X1: CSP com nonce, `frame-ancestors`, nosniff, Referrer-Policy, Permissions-Policy, HSTS em produção
+- [ ] Atualizar `react-router` ≥ 7.18.5, `zod` ≥ 4.6.6, `sharp` ≥ 0.35.5
+- [ ] X4: `err.message` cru → `mensagemDeErro` nas 6 ações; A10 sem stack em `rejectionDetails`
+- **Status:** pending
+
+### Phase 24: Storage e o restante
+- [ ] A3, A6–A9, A12, A13; limite de vídeo — **depende de decisão**
+- [ ] Eventos/células vs matriz, escopo do visitante, acolhimento (S7–S10) — **dependem de decisão**
+- [ ] Baixos restantes da Fase 16
+- **Status:** pending

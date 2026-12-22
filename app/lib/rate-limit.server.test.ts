@@ -2,7 +2,14 @@
  * Teste de app/lib/rate-limit.server.ts (rate limit: 3 tentativas/1h).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { checkRateLimit, resetRateLimit, unblockIP, getBlockedIPs } from "./rate-limit.server";
+import {
+  checkRateLimit,
+  resetRateLimit,
+  unblockIP,
+  getBlockedIPs,
+  chaveDeIp,
+  chaveDeEmail,
+} from "./rate-limit.server";
 import { prisma } from "~/db/prisma.server";
 
 // Mock do prisma para que logAction (que persiste no DB) não quebre em test.
@@ -72,11 +79,57 @@ describe("rate-limit.server — unblockIP", () => {
   const admin = { id: "u-1", nome: "Admin", cargo: "ADMIN" as const, isDiscipulador: false, ministeriosLiderados: [] };
   const nonAdmin = { id: "u-2", nome: "X", cargo: "SECRETARIO" as const, isDiscipulador: false, ministeriosLiderados: [] };
 
+  /**
+   * Regressão da Fase 13. O login passou a gravar as chaves como `ip:<ip>` ou
+   * `email:<email>`, mas `unblockIP` continuou validando com uma regex de IP
+   * puro e apagando a chave sem prefixo. O painel do ADMIN reenviava a chave
+   * com prefixo, a regex a recusava em silêncio e a tela redirecionava como se
+   * tivesse dado certo. Ninguém nunca foi desbloqueado.
+   *
+   * Os testes antigos usavam chaves sem prefixo, que o login não grava mais,
+   * e por isso não pegaram. Este percorre o caminho real.
+   */
+  it.each([
+    ["IP", chaveDeIp("203.0.113.5")],
+    ["e-mail", chaveDeEmail("Fulano@Igreja.Local")],
+  ])("desbloqueia pela chave que o painel recebe (%s)", (_tipo, chave) => {
+    for (let i = 0; i < 3; i++) checkRateLimit(chave, "fail");
+    expect(checkRateLimit(chave).allowed).toBe(false);
+
+    const [bloqueado] = getBlockedIPs();
+    expect(bloqueado!.chave).toBe(chave);
+
+    unblockIP(bloqueado!.chave, admin);
+
+    expect(checkRateLimit(chave)).toEqual({ allowed: true });
+    expect(getBlockedIPs()).toHaveLength(0);
+  });
+
+  it("o painel recebe um rótulo legível, sem o prefixo interno", () => {
+    for (let i = 0; i < 3; i++) checkRateLimit(chaveDeIp("203.0.113.5"), "fail");
+    for (let i = 0; i < 3; i++) checkRateLimit(chaveDeEmail("a@b.com"), "fail");
+    const rotulos = getBlockedIPs().map((b) => [b.tipo, b.rotulo]).sort();
+    expect(rotulos).toEqual([
+      ["email", "a@b.com"],
+      ["ip", "203.0.113.5"],
+    ]);
+  });
+
+  it("chave fora do formato é ignorada sem desbloquear nada", () => {
+    const chave = chaveDeIp("10.0.0.1");
+    for (let i = 0; i < 3; i++) checkRateLimit(chave, "fail");
+    for (const lixo of ["10.0.0.1", "ip:", "ip:<script>", "email:", "x:10.0.0.1", "ip:10.0.0.1\nX"]) {
+      unblockIP(lixo, admin);
+    }
+    expect(checkRateLimit(chave).allowed).toBe(false);
+  });
+
   it("desbloqueia IP bloqueado", () => {
-    for (let i = 0; i < 3; i++) checkRateLimit("10.0.0.1", "fail");
-    expect(checkRateLimit("10.0.0.1").allowed).toBe(false);
-    unblockIP("10.0.0.1");
-    expect(checkRateLimit("10.0.0.1")).toEqual({ allowed: true });
+    const chave = chaveDeIp("10.0.0.1");
+    for (let i = 0; i < 3; i++) checkRateLimit(chave, "fail");
+    expect(checkRateLimit(chave).allowed).toBe(false);
+    unblockIP(chave);
+    expect(checkRateLimit(chave)).toEqual({ allowed: true });
   });
 
   it("ignora silenciosamente IPs inválidos (regex/length)", () => {
@@ -100,8 +153,9 @@ describe("rate-limit.server — unblockIP", () => {
   });
 
   it("loga auditoria com ipHash (SHA-256) quando user ADMIN é fornecido", async () => {
-    for (let i = 0; i < 3; i++) checkRateLimit("203.0.113.5", "fail");
-    unblockIP("203.0.113.5", admin);
+    const chave = chaveDeIp("203.0.113.5");
+    for (let i = 0; i < 3; i++) checkRateLimit(chave, "fail");
+    unblockIP(chave, admin);
 
     // logAction é async (fire-and-forget); aguardar flush
     await new Promise((r) => setTimeout(r, 50));
@@ -121,17 +175,27 @@ describe("rate-limit.server — unblockIP", () => {
   });
 
   it("NÃO chama audit log se user omitido (compat tests)", async () => {
-    unblockIP("10.0.0.1");
+    unblockIP(chaveDeIp("10.0.0.1"));
     await new Promise((r) => setTimeout(r, 10));
     expect(prisma.auditLog.create).not.toHaveBeenCalled();
   });
 
   it("lança Response(403) se user não-ADMIN for passado (camada 3)", () => {
-    expect(() => unblockIP("10.0.0.1", nonAdmin)).toThrow();
+    const chave = chaveDeIp("10.0.0.1");
+    expect(() => unblockIP(chave, nonAdmin)).toThrow();
     // buckets.delete NÃO deve ter sido chamado
-    for (let i = 0; i < 3; i++) checkRateLimit("10.0.0.1", "fail");
-    expect(() => unblockIP("10.0.0.1", nonAdmin)).toThrow();
-    expect(checkRateLimit("10.0.0.1").allowed).toBe(false);
+    for (let i = 0; i < 3; i++) checkRateLimit(chave, "fail");
+    expect(() => unblockIP(chave, nonAdmin)).toThrow();
+    expect(checkRateLimit(chave).allowed).toBe(false);
+  });
+
+  it("desbloquear e-mail não grava o e-mail na auditoria (LGPD)", async () => {
+    const chave = chaveDeEmail("vitima@igreja.local");
+    for (let i = 0; i < 3; i++) checkRateLimit(chave, "fail");
+    unblockIP(chave, admin);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(prisma.auditLog.create).toHaveBeenCalledOnce();
+    expect(JSON.stringify(vi.mocked(prisma.auditLog.create).mock.calls[0][0])).not.toContain("vitima@igreja.local");
   });
 });
 
@@ -142,11 +206,11 @@ describe("rate-limit.server — getBlockedIPs", () => {
   });
 
   it("retorna IPs bloqueados com contagem", () => {
-    for (let i = 0; i < 3; i++) checkRateLimit("ip-1", "fail");
-    checkRateLimit("ip-2", "fail");
+    for (let i = 0; i < 3; i++) checkRateLimit(chaveDeIp("10.0.0.1"), "fail");
+    checkRateLimit(chaveDeIp("10.0.0.2"), "fail");
     const blocked = getBlockedIPs();
     expect(blocked).toHaveLength(1);
-    expect(blocked[0].ip).toBe("ip-1");
+    expect(blocked[0].chave).toBe("ip:10.0.0.1");
     expect(blocked[0].count).toBe(3);
   });
 });

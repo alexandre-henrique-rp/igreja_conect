@@ -1562,3 +1562,24 @@ escalas #11 (SECRETARIO no loader de edição, Fase 14).
 **Decisões pendentes do usuário** (da Fase 16): RBAC de eventos/células vs matriz,
 escopo do visitante, política de regerar escalas, número de proxies na frente do
 Node, limite de vídeo. **Nova:** produção usa o mesmo `SESSION_SECRET`?
+
+---
+
+# Fase 18 — Críticos e regressões (corrigidos)
+
+- **S1** corrigido: `getConfigAcolhimento` usa `select`. Varri os 26 `include`
+  do projeto: era o único que trazia `Membro` inteiro.
+- **S2** corrigido: `safeNext` valida pelo parser WHATWG, como o navegador.
+- **S6** corrigido: o formato da chave existe só em `rate-limit.server.ts`. A
+  regressão escondeu porque os testes usavam chaves que o login não gera mais;
+  o teste novo percorre loader → formulário → action.
+- **Escalas #11** corrigido: as três rotas usam `podeEscreverEscalas`.
+- **F-09/F-13**: o código não lê mais segredo com valor padrão e cada uso tem
+  chave própria. **Ação externa pendente**: trocar o `SESSION_SECRET` e criar
+  `STORAGE_SIGNING_SECRET` e `IP_HASH_SECRET` em todo ambiente que usava o valor
+  publicado. Sem as duas variáveis novas, a aplicação **não sobe** — de
+  propósito. O valor antigo continua no histórico público do git; tirar o
+  arquivo do índice não o apaga de lá.
+
+Efeito colateral aceito: trocar `IP_HASH_SECRET` muda o HMAC dos IPs gravados
+daqui em diante; nenhum código compara `ipHash` entre registros.

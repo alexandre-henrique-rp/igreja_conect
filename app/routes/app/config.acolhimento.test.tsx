@@ -130,6 +130,61 @@ describe("config.acolhimento — loader (S04-T06)", () => {
       loader(args(makeGetRequest("http://localhost/app/config/acolhimento"), null))
     ).rejects.toThrow();
   });
+
+  /**
+   * `getConfigAcolhimento` fazia `include: { responsavelMembro: true }`, que no
+   * Prisma devolve **todos** os campos escalares do membro. O loader
+   * serializava isso inteiro: qualquer sessão lia o `senhaHash`, o e-mail, o
+   * telefone e o endereço de quem estivesse configurado como responsável pelo
+   * acolhimento. A tela só precisa de `id` e `nome`.
+   */
+  it("não serializa senhaHash nem dados de contato do responsável", async () => {
+    const admin = await makeAuthUser("ADMIN");
+    const responsavel = await prismaTest.membro.create({
+      data: {
+        nome: "Responsável Acolhimento",
+        email: "resp-acolhimento@igreja.local",
+        telefone: "11999990000",
+        logradouro: "Rua Secreta, 42",
+        tipo: "MEMBRO_ATIVO",
+        cargo: "SECRETARIO",
+        senhaHash: await hashPassword("SenhaDoResp1!"),
+      },
+    });
+    await prismaTest.configuracaoGeral.create({
+      data: {
+        id: "config-acolhimento",
+        responsavelVisitanteTipo: "MEMBRO",
+        responsavelMembroId: responsavel.id,
+      },
+    });
+
+    for (const user of [admin, await makeAuthUser("FINANCEIRO")]) {
+      const result = await loader(
+        args(makeGetRequest("http://localhost/app/config/acolhimento"), user),
+      );
+      const json = JSON.stringify(result);
+      expect(json).toContain("Responsável Acolhimento");
+      expect(json).not.toContain("senhaHash");
+      expect(json).not.toContain("$2"); // prefixo de hash bcrypt
+      expect(json).not.toContain("resp-acolhimento@igreja.local");
+      expect(json).not.toContain("11999990000");
+      expect(json).not.toContain("Rua Secreta");
+    }
+  });
+
+  it("membro sem cargo: 403 (configuração é tela administrativa)", async () => {
+    const semCargo = await makeAuthUser(null);
+    try {
+      await loader(
+        args(makeGetRequest("http://localhost/app/config/acolhimento"), semCargo),
+      );
+      expect.fail("deveria ter lançado");
+    } catch (e) {
+      expect(e).toBeInstanceOf(Response);
+      expect((e as Response).status).toBe(403);
+    }
+  });
 });
 
 // ===== ACTION =====

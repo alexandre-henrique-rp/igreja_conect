@@ -187,10 +187,10 @@ export async function action({ params, context, request }: Route.ActionArgs) {
         { status: 403, headers: { "Content-Type": "application/json" } },
       );
     }
-    const ip = formData.get("ip") as string;
-    if (ip) {
-      // Camada 2 → camada 3: service valida role + IP + loga auditoria
-      unblockIP(ip, user);
+    const chave = formData.get("chave");
+    if (typeof chave === "string" && chave) {
+      // Camada 2 → camada 3: service valida role + formato + loga auditoria
+      unblockIP(chave, user);
     }
     return new Response(null, {
       status: 302,
@@ -798,12 +798,13 @@ export default function MembroDetail({
                 <div className="space-y-2">
                   {blockedIPs.map((blocked) => (
                     <div
-                      key={blocked.ip}
+                      key={blocked.chave}
                       className="flex items-center justify-between p-2 bg-danger-soft rounded-lg border border-danger-soft"
                     >
                       <div>
                         <p className="text-xs font-mono text-danger">
-                          {blocked.ip}
+                          {blocked.tipo === "email" ? "E-mail " : "IP "}
+                          {blocked.rotulo}
                         </p>
                         <p className="text-[10px] text-danger">
                           {blocked.count} falhas · expira em{" "}
@@ -812,14 +813,14 @@ export default function MembroDetail({
                       </div>
                       <Form method="post" className="inline">
                         <input type="hidden" name="intent" value="unblock" />
-                        <input type="hidden" name="ip" value={blocked.ip} />
+                        <input type="hidden" name="chave" value={blocked.chave} />
                         <button
                           type="submit"
                           className="text-xs font-medium text-danger hover:text-danger underline cursor-pointer"
                           onClick={(e: React.MouseEvent<HTMLElement>) => {
                             if (
                               !window.confirm(
-                                `Desbloquear o IP ${blocked.ip}? O evento será registrado na auditoria.`,
+                                `Desbloquear ${blocked.tipo === "email" ? "o e-mail" : "o IP"} ${blocked.rotulo}? O evento será registrado na auditoria.`,
                               )
                             ) {
                               e.preventDefault();

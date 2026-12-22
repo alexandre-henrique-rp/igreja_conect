@@ -97,13 +97,26 @@ function assertPodeLer(user: SessionUser): void {
  * Cultos/Escalas, mas o gate só aceitava ADMIN, PASTOR e LIDER_MINISTERIO.
  * Montar escala é trabalho de secretaria.
  */
-const CARGO_ESCRITA = ["ADMIN", "PASTOR", "SECRETARIO", "LIDER_MINISTERIO"] as const;
+export const CARGO_ESCRITA = ["ADMIN", "PASTOR", "SECRETARIO", "LIDER_MINISTERIO"] as const;
+
+/**
+ * `true` se o cargo pode escrever escalas (em algum ministério).
+ *
+ * **Fonte única** para as rotas. A tela de edição tinha uma lista própria sem
+ * SECRETARIO e devolvia 403 depois que o service passou a aceitá-lo (Fase 14);
+ * a listagem e a criação tinham outras duas cópias. Use isto para decidir o
+ * que mostrar e o que barrar no loader; o service continua checando o
+ * ministério de cada operação.
+ */
+export function podeEscreverEscalas(user: SessionUser): boolean {
+  return Boolean(user.cargo && (CARGO_ESCRITA as readonly string[]).includes(user.cargo));
+}
 
 /** Cargos que escrevem em qualquer ministério, sem precisar de vínculo. */
 const CARGO_ESCRITA_GLOBAL = ["ADMIN", "PASTOR", "SECRETARIO"] as const;
 
 function assertPodeEscrever(user: SessionUser): void {
-  if (!user.cargo || !(CARGO_ESCRITA as readonly string[]).includes(user.cargo)) {
+  if (!podeEscreverEscalas(user)) {
     throw new Response(
       "Apenas ADMIN, PASTOR, SECRETARIO ou LIDER_MINISTERIO podem gerenciar escalas.",
       { status: 403 },

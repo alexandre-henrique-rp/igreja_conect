@@ -267,6 +267,33 @@ describe("membros.$id — loader (S02-T07)", () => {
 // ===== ACTION tests =====
 
 describe("membros.$id — action (S02-T07)", () => {
+  /**
+   * Regressão da Fase 13: o painel reenviava a chave `ip:<ip>` e o serviço a
+   * recusava em silêncio. O teste percorre o caminho do botão — loader lista o
+   * bloqueio, formulário posta o campo, action desbloqueia — porque foi
+   * exatamente a costura entre as três partes que quebrou.
+   */
+  it("ADMIN desbloqueia pelo painel o bloqueio que o loader listou", async () => {
+    const rl = await import("~/lib/rate-limit.server");
+    rl.resetRateLimit();
+    const chave = rl.chaveDeIp("203.0.113.9");
+    for (let i = 0; i < 3; i++) rl.checkRateLimit(chave, "fail");
+
+    const user = await makeAuthUser("ADMIN");
+    const m = await makeMembro("Qualquer");
+    const carregado = await loader(args(makeGetRequest(m.id), user, { id: m.id }));
+    const [bloqueio] = carregado.blockedIPs;
+    expect(bloqueio).toBeDefined();
+
+    const res = (await action(
+      args(makePostRequest(m.id, { intent: "unblock", chave: bloqueio!.chave }), user, { id: m.id }),
+    )) as Response;
+
+    expect(res.status).toBe(302);
+    expect(rl.checkRateLimit(chave)).toEqual({ allowed: true });
+    rl.resetRateLimit();
+  });
+
   it("ADMIN + intent=delete: chama deleteMembro + redirect 302 para /app/membros", async () => {
     const m = await makeMembro("Para Excluir");
     const user = await makeAuthUser("ADMIN");
