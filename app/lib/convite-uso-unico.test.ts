@@ -133,3 +133,58 @@ describe("usarConvite — uso único", () => {
     expect(depois?.senhaHash).toBeTruthy();
   });
 });
+
+/**
+ * S4 e S11. O convite é o único jeito de redefinir senha desde a Fase 13, e o
+ * caso típico é "conta comprometida → admin gera convite → membro define senha
+ * nova". Três falhas tornavam isso inútil:
+ * - a senha nova não derrubava as sessões existentes — a do invasor seguia
+ *   válida até o teto de 30 dias;
+ * - gerar um convite novo não invalidava o anterior, então um link enviado à
+ *   pessoa errada continuava valendo;
+ * - um convite emitido antes de o cargo ser retirado ainda definia senha.
+ */
+describe("usarConvite — efeitos de segurança", () => {
+  it("derruba todas as sessões do membro", async () => {
+    const { membro, token } = await makeMembroComConvite();
+    await prismaTest.session.create({
+      data: {
+        membroId: membro.id,
+        expiresAt: new Date(Date.now() + 86_400_000),
+        absoluteExpiresAt: new Date(Date.now() + 86_400_000),
+      },
+    });
+
+    await usarConvite(token, "SenhaForte123!");
+
+    expect(await prismaTest.session.count({ where: { membroId: membro.id } })).toBe(0);
+  });
+
+  it("registra a troca de senha na auditoria", async () => {
+    const { membro, token } = await makeMembroComConvite();
+    await usarConvite(token, "SenhaForte123!");
+    const log = await prismaTest.auditLog.findFirst({
+      where: { membroId: membro.id, event: "senha.definida_via_convite" },
+    });
+    expect(log).not.toBeNull();
+  });
+
+  it("gerar um convite novo invalida o anterior", async () => {
+    const { membro, token: antigo } = await makeMembroComConvite();
+    await criarConvite(membro.id, membro.nome, "SECRETARIO");
+
+    expect(await validarConvite(antigo)).toBeNull();
+    await expect(usarConvite(antigo, "SenhaForte123!")).rejects.toThrow();
+  });
+
+  it("membro que perdeu o cargo não usa convite antigo", async () => {
+    const { membro, token } = await makeMembroComConvite();
+    await prismaTest.membro.update({ where: { id: membro.id }, data: { cargo: null } });
+
+    expect(await validarConvite(token)).toBeNull();
+    await expect(usarConvite(token, "SenhaForte123!")).rejects.toThrow();
+    const depois = await prismaTest.membro.findUnique({ where: { id: membro.id } });
+    expect(depois!.senhaHash).toBeNull();
+  });
+});
+

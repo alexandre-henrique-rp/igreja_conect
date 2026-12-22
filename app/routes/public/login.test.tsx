@@ -247,6 +247,84 @@ describe("login — next só aceita caminho interno", () => {
   });
 });
 
+/**
+ * X2. `/login` é público e fazia `request.formData()` sem limite antes de
+ * qualquer checagem: o corpo inteiro ia para a memória do único processo Node.
+ * Poucas requisições com corpo grande derrubavam o servidor.
+ */
+describe("login — limite de corpo", () => {
+  function corpoEmPedacos(bytes: number): ReadableStream<Uint8Array> {
+    // Sem Content-Length, como um envio "chunked": o limite tem de valer na
+    // leitura, não só no header.
+    let enviados = 0;
+    const pedaco = new TextEncoder().encode("a".repeat(1024));
+    return new ReadableStream({
+      pull(controller) {
+        if (enviados >= bytes) return controller.close();
+        controller.enqueue(pedaco);
+        enviados += pedaco.length;
+      },
+    });
+  }
+
+  it("corpo acima do limite com Content-Length: 413 sem ler", async () => {
+    const req = new Request("http://localhost/login", {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        "content-length": String(10 * 1024 * 1024),
+      },
+      body: "email=a%40b.com&senha=x",
+    });
+    const { status } = unwrap(await action({ request: req } as Parameters<typeof action>[0]));
+    expect(status).toBe(413);
+  });
+
+  it("corpo acima do limite sem Content-Length: 413", async () => {
+    const req = new Request("http://localhost/login", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: corpoEmPedacos(64 * 1024),
+      // @ts-expect-error — `duplex` é exigido pelo undici para corpo em stream.
+      duplex: "half",
+    });
+    const { status } = unwrap(await action({ request: req } as Parameters<typeof action>[0]));
+    expect(status).toBe(413);
+  });
+
+  it("login normal continua funcionando", async () => {
+    const { status } = unwrap(
+      await action({
+        request: makeFormRequest({ email: "admin-test@igreja.local", senha: "senha-correta-123" }),
+      } as Parameters<typeof action>[0]),
+    );
+    expect(status).toBe(302);
+  });
+});
+
+/**
+ * X2, segunda parte. Cada POST já bloqueado gravava uma linha em `AuditLog`:
+ * um anônimo insistindo enchia o banco sem limite. O bloqueio segue no log
+ * do console; o banco registra as falhas que levaram ao bloqueio.
+ */
+describe("login — tentativa bloqueada não grava no banco", () => {
+  it("POSTs depois do bloqueio não criam linhas de auditoria", async () => {
+    const headers = { "content-type": "application/x-www-form-urlencoded", "x-forwarded-for": "10.9.9.9" };
+    const tentar = () =>
+      action({
+        request: new Request("http://localhost/login", {
+          method: "POST",
+          headers,
+          body: new URLSearchParams({ email: "x@x.com", senha: "errada" }).toString(),
+        }),
+      } as Parameters<typeof action>[0]);
+    for (let i = 0; i < 3; i++) await tentar();
+    const antes = await prismaTest.auditLog.count();
+    for (let i = 0; i < 10; i++) expect(unwrap(await tentar()).status).toBe(429);
+    expect(await prismaTest.auditLog.count()).toBe(antes);
+  });
+});
+
 describe("login — rate limit por IP", () => {
   const IP = { "x-forwarded-for": "10.0.0.99" };
   const ERRADA = { email: "admin-test@igreja.local", senha: "errada-999" };

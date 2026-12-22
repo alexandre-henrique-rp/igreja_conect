@@ -9,11 +9,17 @@
  */
 import type { Route } from "./+types/lancamentos.$id.anexo";
 import { data } from "react-router";
+import { origemPermitida } from "~/lib/http.server";
 import { BusinessRuleError, NotFoundError } from "~/lib/errors";
 import { getUserFromRequest } from "~/lib/session.server";
 import { vincularComprovante as VINCULAR } from "~/lib/lancamentos.server";
 
 export async function action({ params, request }: Route.ActionArgs) {
+  // Resource route: fora da checagem de origem do React Router (X3).
+  if (!origemPermitida(request)) {
+    return data({ error: "forbidden_origin" }, { status: 403 });
+  }
+
   const user = await getUserFromRequest(request);
   if (!user) {
     return data({ error: "unauthorized" }, { status: 401 });

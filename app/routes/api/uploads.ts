@@ -18,6 +18,7 @@
  */
 import type { Route } from "./+types/uploads";
 import { data } from "react-router";
+import { origemPermitida } from "~/lib/http.server";
 import { podeEnviarUpload } from "~/lib/storage/acesso.server";
 import { createHash } from "node:crypto";
 import { getUserFromRequest } from "~/lib/session.server";
@@ -29,6 +30,11 @@ import { enqueue, QUEUES } from "~/lib/storage/jobs.server";
 const ALLOWED_KINDS: StorageKind[] = ["image", "video", "audio", "document"];
 
 export async function action({ request }: Route.ActionArgs) {
+  // Resource route: fora da checagem de origem do React Router (X3).
+  if (!origemPermitida(request)) {
+    return data({ error: "forbidden_origin" }, { status: 403 });
+  }
+
   // API routes ficam FORA do middleware /app/**, então lemos a session direto.
   const user = await getUserFromRequest(request);
   if (!user) {

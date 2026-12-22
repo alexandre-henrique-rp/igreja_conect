@@ -58,13 +58,22 @@ export async function criarConvite(
   const token = crypto.randomUUID();
   const expiresAt = new Date(Date.now() + CONVITE_EXPIRY_MS);
 
-  await prisma.conviteToken.create({
-    data: {
-      membroId,
-      token,
-      expiresAt,
-    },
-  });
+  // Um convite válido por membro (S11): o novo revoga os pendentes. Antes, um
+  // link enviado à pessoa errada continuava valendo mesmo depois de o admin
+  // gerar outro.
+  await prisma.$transaction([
+    prisma.conviteToken.updateMany({
+      where: { membroId, usedAt: null },
+      data: { usedAt: new Date() },
+    }),
+    prisma.conviteToken.create({
+      data: {
+        membroId,
+        token,
+        expiresAt,
+      },
+    }),
+  ]);
 
   const url = `${getBaseUrl()}/convite/${token}`;
   const cargoFormatado = CARGO_LABELS[cargo] ?? cargo;
@@ -95,12 +104,14 @@ export async function validarConvite(
 ): Promise<{ membroId: string; membroNome: string } | null> {
   const convite = await prisma.conviteToken.findUnique({
     where: { token },
-    include: { membro: { select: { id: true, nome: true } } },
+    include: { membro: { select: { id: true, nome: true, cargo: true } } },
   });
 
   if (!convite) return null;
   if (convite.usedAt) return null;
   if (convite.expiresAt.getTime() < Date.now()) return null;
+  // Convite emitido antes de o cargo ser retirado não define mais senha (S11).
+  if (!convite.membro.cargo) return null;
 
   return { membroId: convite.membro.id, membroNome: convite.membro.nome };
 }
@@ -131,7 +142,12 @@ export async function usarConvite(token: string, senha: string): Promise<void> {
 
   await prisma.$transaction(async (tx) => {
     const { count } = await tx.conviteToken.updateMany({
-      where: { token, usedAt: null, expiresAt: { gt: new Date() } },
+      where: {
+        token,
+        usedAt: null,
+        expiresAt: { gt: new Date() },
+        membro: { cargo: { not: null } },
+      },
       data: { usedAt: new Date() },
     });
 
@@ -153,6 +169,19 @@ export async function usarConvite(token: string, senha: string): Promise<void> {
     await tx.membro.update({
       where: { id: convite.membroId },
       data: { senhaHash },
+    });
+
+    // Senha nova derruba toda sessão existente (S4). O convite é o fluxo de
+    // recuperação desde a Fase 13; sem isto, a sessão de quem comprometeu a
+    // conta seguia válida até o teto absoluto de 30 dias.
+    await tx.session.deleteMany({ where: { membroId: convite.membroId } });
+
+    await tx.auditLog.create({
+      data: {
+        membroId: convite.membroId,
+        event: "senha.definida_via_convite",
+        actorId: convite.membroId,
+      },
     });
   });
 }

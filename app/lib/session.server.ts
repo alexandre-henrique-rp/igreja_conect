@@ -157,12 +157,29 @@ export async function getUserFromRequest(
   if (!sess) return null;
 
   const now = Date.now();
-  if (sess.absoluteExpiresAt.getTime() < now) {
+  // Dois prazos, e os dois encerram a sessão:
+  // - `absoluteExpiresAt`: teto fixo desde o login (30 d, ou 24 h);
+  // - `expiresAt`: prazo por inatividade (7 d, ou 12 h), estendido pelo uso.
+  //
+  // Antes, `expiresAt` vencido **renovava** a sessão em vez de encerrá-la (S3):
+  // só o teto valia, e um cookie de uma sessão parada voltava à vida no primeiro
+  // uso. E enquanto a sessão estava dentro do prazo ela nunca era estendida —
+  // a lógica estava invertida.
+  if (sess.absoluteExpiresAt.getTime() < now || sess.expiresAt.getTime() < now) {
     await p.session.delete({ where: { id: sid } }).catch(() => {});
     return null;
   }
-  if (sess.expiresAt.getTime() < now) {
-    const newExpires = Math.min(now + SLIDING_TTL_MS, sess.absoluteExpiresAt.getTime());
+
+  // Prazo de inatividade da própria sessão. Não há coluna "lembrar de mim":
+  // a distância entre a criação e o teto absoluto diz qual foi escolhido.
+  const sessaoLonga =
+    sess.absoluteExpiresAt.getTime() - sess.createdAt.getTime() > SHORT_ABSOLUTE_TTL_MS;
+  const ttl = sessaoLonga ? SLIDING_TTL_MS : SHORT_SLIDING_TTL_MS;
+
+  // Renova só depois de consumida metade do prazo, para não gravar no banco a
+  // cada requisição.
+  if (sess.expiresAt.getTime() - now < ttl / 2) {
+    const newExpires = Math.min(now + ttl, sess.absoluteExpiresAt.getTime());
     await p.session.update({
       where: { id: sid },
       data: { expiresAt: new Date(newExpires) },

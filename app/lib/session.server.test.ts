@@ -83,7 +83,14 @@ describe("session.server — getUserFromRequest", () => {
     expect(await getUserFromRequest(req, prismaTest)).toBeNull();
   });
 
-  it("faz sliding renewal: atualiza expiresAt para ~7d no futuro", async () => {
+  /**
+   * S3. O teste anterior aqui afirmava o comportamento errado: gravava
+   * `expiresAt` no passado e esperava que a sessão fosse **renovada**. O prazo
+   * por inatividade (7 dias, ou 12 h sem "lembrar de mim") nunca expirava
+   * nada — só o teto absoluto valia — e um cookie roubado de uma sessão parada
+   * voltava à vida no primeiro uso.
+   */
+  it("sessão parada além do prazo de inatividade: recusada e apagada", async () => {
     const sid = await createSession(membroId, prismaTest);
     await prismaTest.session.update({
       where: { id: sid },
@@ -91,10 +98,48 @@ describe("session.server — getUserFromRequest", () => {
     });
     const cookie = await makeCookieHeader(sid);
     const req = new Request("http://localhost/dashboard", { headers: { Cookie: cookie } });
-    await getUserFromRequest(req, prismaTest);
+    expect(await getUserFromRequest(req, prismaTest)).toBeNull();
+    expect(await prismaTest.session.findUnique({ where: { id: sid } })).toBeNull();
+  });
+
+  it("sessão em uso: renova o prazo deslizante (7 d com lembrar de mim)", async () => {
+    const sid = await createSession(membroId, prismaTest, { remember: true });
+    // Metade do prazo já consumida: renova.
+    await prismaTest.session.update({
+      where: { id: sid },
+      data: { expiresAt: new Date(Date.now() + 60 * 60 * 1000) },
+    });
+    const cookie = await makeCookieHeader(sid);
+    const req = new Request("http://localhost/dashboard", { headers: { Cookie: cookie } });
+    expect(await getUserFromRequest(req, prismaTest)).not.toBeNull();
     const after = await prismaTest.session.findUnique({ where: { id: sid } });
     const sevenDays = 7 * 24 * 60 * 60 * 1000;
-    expect(after!.expiresAt.getTime()).toBeGreaterThanOrEqual(Date.now() + sevenDays - 2000);
+    expect(after!.expiresAt.getTime()).toBeGreaterThanOrEqual(Date.now() + sevenDays - 5000);
+  });
+
+  it("sessão curta renova para 12 h, não para 7 d", async () => {
+    // A renovação usava sempre 7 d; só o teto de 24 h escondia o erro.
+    const sid = await createSession(membroId, prismaTest, { remember: false });
+    await prismaTest.session.update({
+      where: { id: sid },
+      data: { expiresAt: new Date(Date.now() + 60 * 1000) },
+    });
+    const cookie = await makeCookieHeader(sid);
+    const req = new Request("http://localhost/dashboard", { headers: { Cookie: cookie } });
+    await getUserFromRequest(req, prismaTest);
+    const after = await prismaTest.session.findUnique({ where: { id: sid } });
+    const dozeHoras = 12 * 60 * 60 * 1000;
+    expect(after!.expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + dozeHoras + 5000);
+    expect(after!.expiresAt.getTime()).toBeGreaterThanOrEqual(Date.now() + dozeHoras - 5000);
+  });
+
+  it("não grava no banco a cada requisição enquanto o prazo está folgado", async () => {
+    const sid = await createSession(membroId, prismaTest);
+    const antes = await prismaTest.session.findUnique({ where: { id: sid } });
+    const cookie = await makeCookieHeader(sid);
+    await getUserFromRequest(new Request("http://x/", { headers: { Cookie: cookie } }), prismaTest);
+    const depois = await prismaTest.session.findUnique({ where: { id: sid } });
+    expect(depois!.expiresAt.getTime()).toBe(antes!.expiresAt.getTime());
   });
 
   it("retorna null quando absoluteExpiresAt já passou", async () => {

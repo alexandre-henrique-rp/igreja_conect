@@ -1612,3 +1612,17 @@ filtro de dízimo e descartava a categoria escolhida na tela pelo SECRETARIO.
 **Ressalva de dados legados (A3):** uploads antigos continuam com
 `storageKeyPrefix = sha256`. Dois registros antigos do mesmo arquivo ainda
 dividem o objeto físico; os novos não.
+
+---
+
+# Fase 20 — Sessão, login e endpoints públicos (corrigido, exceto S5)
+
+- **S3**: o teste antigo afirmava o comportamento errado (sessão com
+  `expiresAt` vencido devia ser renovada). Reescrito para exigir recusa.
+- **S4/S11**: o convite, único fluxo de recuperação, agora encerra as sessões
+  antigas, revoga convites pendentes e não serve a quem perdeu o cargo.
+- **X2**: `lerFormularioLimitado` conta os bytes durante a leitura — o limite
+  vale mesmo sem `Content-Length`, que um atacante simplesmente omitiria.
+- **X3**: o React Router não checa origem em resource routes; a checagem
+  própria usa o host da requisição e o de `BASE_URL`, sem repetir o domínio.
+- **S5 pendente**: depende de quantos proxies ficam na frente do Node.

@@ -4,7 +4,7 @@
 Corrigir os bugs da auditoria do Igreja Conect (RR7 + Prisma + SQLite), em ordem de severidade e depois os itens de frontend/CSS, com cada fase entregando um incremento funcional e testável, escrevendo o teste que falha antes da correção (TDD).
 
 ## Next Step
-Fase 20: sessão, login e endpoints públicos — S3 (sessão vencida renovada), S4/S11 (convite), X2 (limite de corpo no `/login`), X3 (Origin em `/api/*`). S5 depende do número de proxies.
+Fase 20 fica aberta só pelo S5 (depende do número de proxies). Seguir para a Fase 21 (datas), que não depende de decisão.
 
 ## Current Phase
 Phase 20
@@ -307,11 +307,11 @@ Phase 20
 - **Status:** complete
 
 ### Phase 20: Sessão, login e endpoints públicos
-- [ ] S3: sessão vencida por inatividade é recusada
-- [ ] S4/S11: senha definida por convite derruba sessões; convite novo revoga os anteriores
-- [ ] X2: `/login` rejeita corpo grande antes de ler; não grava `AuditLog` a cada bloqueio
-- [ ] X3: `/api/*` mutáveis checam Origin
-- [ ] S5: rate limit por IP+e-mail e IP de proxy confiável — **depende do número de proxies**
+- [x] S3: sessão vencida por inatividade é recusada e apagada; renovação respeita 12 h vs 7 d e só grava após metade do prazo
+- [x] S4/S11: senha via convite derruba todas as sessões e grava `senha.definida_via_convite`; convite novo revoga os pendentes; membro sem cargo não usa convite
+- [x] X2: `lerFormularioLimitado` (8 KB no `/login`, vale sem `Content-Length`); tentativa bloqueada não grava `AuditLog`
+- [x] X3: `origemPermitida` nas quatro rotas `/api/*` que alteram dados
+- [ ] S5: rate limit por IP+e-mail e IP de proxy confiável — **aguardando o número de proxies na frente do Node** (também afeta `logout.tsx`)
 - **Status:** in_progress
 
 ### Phase 21: Datas

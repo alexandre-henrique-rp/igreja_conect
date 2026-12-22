@@ -28,6 +28,7 @@ import { LoginSchema } from "~/lib/schemas/auth";
 import { safeLog, logAction } from "~/lib/audit.server";
 import { createSession, getUserFromRequest, serializeSessionCookie } from "~/lib/session.server";
 import { chaveDeEmail, chaveDeIp, checkRateLimit } from "~/lib/rate-limit.server";
+import { CorpoGrandeError, lerFormularioLimitado } from "~/lib/http.server";
 
 /**
  * Loader: redireciona para `/app` (ou `?next`) se o visitante já tem
@@ -59,11 +60,26 @@ export async function loader({ request }: Route.LoaderArgs) {
  *    30 dias; desmarcado → cookie de sessão do navegador. Redireciona para
  *    `?next` (validado) ou `/app`.
  *
- * Toda falha é registrada na auditoria (`login.invalid_*`, `login.rate_limited`)
- * com o IP em hash.
+ * Toda falha é registrada na auditoria (`login.invalid_*`) com o IP em hash.
+ * Tentativas já bloqueadas vão só para o console, para não encher o banco.
+ * O corpo é limitado a 8 KB antes de ser lido (rota pública).
  */
+/**
+ * Teto do corpo do login. E-mail (≤ 120), senha (≤ 200) e o checkbox cabem
+ * folgados em 8 KB; o limite existe porque a rota é pública (X2).
+ */
+const LIMITE_CORPO_LOGIN = 8 * 1024;
+
 export async function action({ request }: Route.ActionArgs) {
-  const formData = await request.formData();
+  let formData: FormData;
+  try {
+    formData = await lerFormularioLimitado(request, LIMITE_CORPO_LOGIN);
+  } catch (e) {
+    if (e instanceof CorpoGrandeError) {
+      return data({ formError: "Requisição inválida." }, { status: 413 });
+    }
+    throw e;
+  }
 
   // IP só a partir de headers de proxy. O campo `clientIP` do formulário foi
   // removido: vinha do navegador, logo era escolhido por quem enviava — servia
@@ -85,13 +101,15 @@ export async function action({ request }: Route.ActionArgs) {
 
   const rl = checkRateLimit(rateLimitKey);
   if (!rl.allowed) {
+    // Só console. Gravar uma linha em `AuditLog` a cada POST bloqueado deixava
+    // um anônimo encher o banco sem limite (X2); as falhas que levaram ao
+    // bloqueio já estão registradas.
     safeLog({
       action: "login",
       result: "rate_limited",
       ip,
       timestamp: Date.now(),
     });
-    await logAction({ event: "login.rate_limited", ip });
     return data(
       {
         formError:
