@@ -785,6 +785,7 @@ model Upload {
   failedAt       DateTime?
   deletedAt      DateTime? // Soft delete (LGPD art. 18, VI)
   retentionUntil DateTime? // Hard delete agendado
+  purgedAt       DateTime? // Arquivos apagados do storage pela limpeza (limpeza.server.ts)
   isPii          Boolean   @default(false)
 
   // Relations

@@ -25,6 +25,7 @@ import { BusinessRuleError, NotFoundError } from "~/lib/errors";
 import type { SessionUser } from "~/lib/session.types";
 import { IMAGE_VARIANTS } from "./image-variants.server";
 import { deleteObject } from "./upload.server";
+import { STORAGE_CONFIG } from "./config.server";
 
 export type ContextoVinculo = "membro.avatar" | "lancamento.comprovante";
 
@@ -85,12 +86,21 @@ export async function buscarUploadVinculavel(
   return upload;
 }
 
+/** Extensão das variants por tipo: vídeo e áudio são recodificados. */
+const EXT_DAS_VARIANTS: Record<string, string | null> = {
+  image: null, // mesma extensão do original
+  video: ".mp4",
+  audio: ".m4a",
+};
+
 /**
- * Apaga do storage o original e as variants de imagem de um upload.
+ * Apaga do storage tudo o que um upload gerou: original, variants (`lg`, `md`,
+ * `sm`) e a cópia no staging.
  *
  * Best-effort: o soft-delete no banco já tira o arquivo de circulação. Antes só
- * o original era removido e as três variants (`lg`, `md`, `sm`) — cópias da
- * foto, que é dado pessoal — ficavam no storage para sempre.
+ * o original era removido, e as variants (cópias da foto, que é dado pessoal)
+ * ficavam no storage para sempre. Vídeo e áudio também têm variants, com
+ * extensão própria (A6).
  */
 export async function apagarArquivosDoUpload(upload: {
   bucket: string;
@@ -98,10 +108,15 @@ export async function apagarArquivosDoUpload(upload: {
   ext: string | null;
   kind: string;
 }): Promise<void> {
-  if (!upload.bucket || !upload.ext) return;
-  const chaves = [`${upload.storageKeyPrefix}${upload.ext}`];
-  if (upload.kind === "image") {
-    for (const v of IMAGE_VARIANTS) chaves.push(`${v}/${upload.storageKeyPrefix}${upload.ext}`);
+  const tarefas: Array<Promise<void>> = [
+    deleteObject(STORAGE_CONFIG.buckets.staging, `${upload.storageKeyPrefix}/original`),
+  ];
+  if (upload.bucket && upload.ext) {
+    tarefas.push(deleteObject(upload.bucket, `${upload.storageKeyPrefix}${upload.ext}`));
+    if (upload.kind in EXT_DAS_VARIANTS) {
+      const ext = EXT_DAS_VARIANTS[upload.kind] ?? upload.ext;
+      for (const v of IMAGE_VARIANTS) tarefas.push(deleteObject(upload.bucket, `${v}/${upload.storageKeyPrefix}${ext}`));
+    }
   }
-  await Promise.all(chaves.map((k) => deleteObject(upload.bucket, k).catch(() => {})));
+  await Promise.all(tarefas.map((t) => t.catch(() => {})));
 }

@@ -17,7 +17,14 @@
  * (este → jobs.server.ts → prisma.server.ts). Carregamos `prisma` lazy
  * dentro de `processJob` pra evitar undefined no claim atômico.
  */
-import { claimNextJob, markJobDone, markJobFailed, parseJobPayload, QUEUES } from "./jobs.server";
+import {
+  claimNextJob,
+  markJobDone,
+  markJobFailed,
+  parseJobPayload,
+  QUEUES,
+  recuperarJobsInterrompidos,
+} from "./jobs.server";
 import { deleteObject, uploadObject } from "./upload.server";
 import { getTargetBucket, STORAGE_CONFIG, type StorageKind } from "./config.server";
 import { detectMimeFromBuffer, isMimeAllowedForKind } from "./magic-bytes.server";
@@ -31,7 +38,15 @@ import { generateAudioVariants } from "./audio-variants.server";
 
 const POLL_INTERVAL_MS = 2_000;
 const CONCURRENCY = 4;
-const MAX_FILE_BYTES = 100 * 1024 * 1024; // 100MB — acima disso, scan pula (ClamAV não aguenta em memória)
+/**
+ * Maior arquivo que o worker processa: o processamento é todo em memória
+ * (ClamAV, sharp, ffmpeg). `STORAGE_CONFIG.maxSize` não pode passar disso (A7).
+ */
+export const LIMITE_DO_WORKER = 100 * 1024 * 1024;
+const MAX_FILE_BYTES = LIMITE_DO_WORKER;
+
+/** De quanto em quanto tempo a limpeza de retenção roda (A6). */
+const INTERVALO_LIMPEZA_MS = 60 * 60 * 1000;
 
 interface MediaProcessPayload {
   uploadId: string;
@@ -55,27 +70,66 @@ export function startWorker(): void {
   console.log(
     `[storage] Worker started (concurrency=${CONCURRENCY}, poll=${POLL_INTERVAL_MS}ms)`,
   );
-  void workerLoop();
+  // Erro fora do try do loop virava unhandled rejection e derrubava o Node (A8).
+  void iniciar().catch((err) => {
+    console.error("[storage] Worker parou:", err instanceof Error ? err.message : err);
+  });
+}
+
+async function iniciar(): Promise<void> {
+  const recuperados = await recuperarJobsInterrompidos();
+  if (recuperados > 0) {
+    console.warn(`[storage] ${recuperados} job(s) interrompido(s) por reinício voltaram à fila`);
+  }
+  await workerLoop();
+}
+
+/** Limpeza de retenção (A6), no máximo uma vez por intervalo. Nunca lança. */
+let ultimaLimpeza = 0;
+async function talvezLimpar(): Promise<void> {
+  if (Date.now() - ultimaLimpeza < INTERVALO_LIMPEZA_MS) return;
+  ultimaLimpeza = Date.now();
+  try {
+    // Import dinâmico: limpeza → vinculo → prisma.server, que carrega este
+    // módulo pelo startup. Estático, fecharia o ciclo de ESM.
+    const { limparUploadsVencidos } = await import("./limpeza.server");
+    const n = await limparUploadsVencidos();
+    if (n > 0) console.log(`[storage] Limpeza: ${n} upload(s) excluído(s) apagado(s) do storage`);
+  } catch (err) {
+    console.error("[storage] Limpeza falhou:", err instanceof Error ? err.message : err);
+  }
 }
 
 async function workerLoop(): Promise<void> {
   const inFlight = new Set<Promise<void>>();
   while (workerRunning) {
-    if (inFlight.size >= CONCURRENCY) {
-      await Promise.race(inFlight);
-      continue;
-    }
+    try {
+      if (inFlight.size >= CONCURRENCY) {
+        await Promise.race(inFlight);
+        continue;
+      }
 
-    const job = await claimNextJob(QUEUES.MEDIA_PROCESS);
-    if (!job) {
+      await talvezLimpar();
+
+      const job = await claimNextJob(QUEUES.MEDIA_PROCESS);
+      if (!job) {
+        await sleep(POLL_INTERVAL_MS);
+        continue;
+      }
+
+      const task = processJob(job.id, parseJobPayload<MediaProcessPayload>(job))
+        .catch((err) => {
+          console.error(`[storage] Job ${job.id} sem tratamento:`, err instanceof Error ? err.message : err);
+        })
+        .finally(() => inFlight.delete(task));
+
+      inFlight.add(task);
+    } catch (err) {
+      // Banco ocupado, payload ilegível: registra e segue em vez de matar o
+      // processo inteiro (A8).
+      console.error("[storage] Erro no loop do worker:", err instanceof Error ? err.message : err);
       await sleep(POLL_INTERVAL_MS);
-      continue;
     }
-
-    const task = processJob(job.id, parseJobPayload<MediaProcessPayload>(job))
-      .finally(() => inFlight.delete(task));
-
-    inFlight.add(task);
   }
 }
 
@@ -100,7 +154,7 @@ export function _setWorkerRunning(running: boolean): void {
  *
  * Marca o Upload com status final (READY | REJECTED | FAILED).
  */
-async function processJob(
+export async function processJob(
   jobId: string,
   payload: MediaProcessPayload,
 ): Promise<void> {
@@ -284,19 +338,25 @@ async function processJob(
     await markJobDone(jobId);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    console.error(`[storage] Job ${jobId} falhou: ${msg}`);
+    console.error(`[storage] Job ${jobId} falhou: ${paraLog(msg)}`);
 
-    await prisma.upload.update({
-      where: { id: uploadId },
-      data: {
-        status: "FAILED",
-        rejectionReason: "processing_error",
-        rejectionDetails: JSON.stringify({ error: msg }),
-        failedAt: new Date(),
-      },
-    }).catch(() => {});
-
-    await markJobFailed(jobId, msg);
+    // Só a desistência é final (A8). Antes o upload virava FAILED já na
+    // primeira falha, a tela parava de esperar e a nova tentativa do worker
+    // não era vista por ninguém.
+    const destino = await markJobFailed(jobId, msg).catch(() => "DEAD" as const);
+    if (destino === "DEAD") {
+      await prisma.upload.update({
+        where: { id: uploadId },
+        data: {
+          status: "FAILED",
+          rejectionReason: "processing_error",
+          rejectionDetails: JSON.stringify({ error: msg }),
+          failedAt: new Date(),
+        },
+      }).catch(() => {});
+      // Staging de quem desistiu ficava para sempre (A7).
+      await safeDeleteStaging(stagingBucket, stagingKey);
+    }
   }
 }
 
@@ -354,7 +414,7 @@ async function rejectUpload(
       failedAt: new Date(),
     },
   });
-  console.warn(`[storage] Upload ${uploadId} REJECTED: ${reason}`, details);
+  console.warn(`[storage] Upload ${uploadId} REJECTED: ${reason} ${paraLog(details)}`);
 }
 
 /** Helper: dynamic import do prisma (tipo inferido). */
@@ -362,6 +422,16 @@ type ImportPrisma = typeof import("~/db/prisma.server").prisma;
 async function importPrisma(): Promise<ImportPrisma> {
   const mod = await import("~/db/prisma.server");
   return mod.prisma;
+}
+
+/**
+ * Tira caracteres de controle (CR, LF, ESC de cor ANSI) de texto que vai para
+ * o log (F-18). O MIME declarado vem do cliente: com `\n` ele forjaria uma
+ * linha de log; com ESC, mudaria a cor do terminal de quem lê.
+ */
+function paraLog(valor: unknown): string {
+  const texto = typeof valor === "string" ? valor : JSON.stringify(valor);
+  return (texto ?? "").replace(/[\u0000-\u001f\u007f-\u009f]/g, "?").slice(0, 500);
 }
 
 function sleep(ms: number): Promise<void> {

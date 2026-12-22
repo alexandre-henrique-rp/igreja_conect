@@ -48,6 +48,14 @@ const SIGNATURES: Array<{
     mask: [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff],
   },
   // Vídeo
+  // QuickTime (.mov do iPhone): "....ftypqt  ". Vem antes do MP4, que casa
+  // com qualquer "ftyp".
+  {
+    mime: "video/quicktime",
+    ext: ".mov",
+    bytes: [0, 0, 0, 0, 0x66, 0x74, 0x79, 0x70, 0x71, 0x74, 0x20, 0x20],
+    mask: [0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
+  },
   // MP4: "....ftyp" no offset 4
   {
     mime: "video/mp4",
@@ -100,24 +108,26 @@ export function detectMimeFromBuffer(
   return FALLBACK;
 }
 
+/** MIMEs que `detectMimeFromBuffer` consegue devolver. */
+export const MIMES_DETECTAVEIS: readonly string[] = [...new Set(SIGNATURES.map((s) => s.mime))];
+
 /**
  * Whitelist de MIMEs permitidos por kind do upload.
  * Bloqueia `mime_mismatch` antes de processar.
+ *
+ * Só entra o que a detecção reconhece (A13). Antes a lista tinha doc, xls,
+ * docx, xlsx, txt, csv e áudio webm, que nunca são detectados (docx vira zip,
+ * texto não tem assinatura): esses envios eram sempre recusados.
+ *
+ * `document` aceita imagem: o comprovante e o laudo podem ser foto, e as telas
+ * (`ComprovanteUpload`, `DocumentoUpload`) oferecem JPEG/PNG/WebP com
+ * `kind=document`. Antes a foto era sempre recusada.
  */
 export const ALLOWED_MIMES: Record<string, string[]> = {
   image: ["image/jpeg", "image/png", "image/gif", "image/webp"],
   video: ["video/mp4", "video/webm", "video/quicktime"],
-  audio: ["audio/mpeg", "audio/ogg", "audio/wav", "audio/webm"],
-  document: [
-    "application/pdf",
-    "application/zip",
-    "application/msword",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "application/vnd.ms-excel",
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "text/plain",
-    "text/csv",
-  ],
+  audio: ["audio/mpeg", "audio/ogg", "audio/wav"],
+  document: ["application/pdf", "image/jpeg", "image/png", "image/webp"],
 };
 
 /**

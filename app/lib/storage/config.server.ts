@@ -47,11 +47,17 @@ export const STORAGE_CONFIG = {
     quarantine: `${PROJECT_PREFIX}-quarantine`,
   } as const,
 
-  /** Limites por kind (RN: validar ANTES de processar). */
+  /**
+   * Limites por kind (RN: validar ANTES de processar).
+   *
+   * Nenhum passa de 100 MB, o que o worker consegue processar em memória
+   * (A7). Antes, vídeo de até 5 GB e áudio de até 200 MB eram aceitos e o
+   * worker sempre recusava: o envio terminava DEAD depois de subir tudo.
+   */
   maxSize: {
     image: 20 * 1024 * 1024, // 20MB
-    video: 5 * 1024 * 1024 * 1024, // 5GB
-    audio: 200 * 1024 * 1024, // 200MB
+    video: 100 * 1024 * 1024, // 100MB
+    audio: 100 * 1024 * 1024, // 100MB
     document: 100 * 1024 * 1024, // 100MB
   } as const,
 

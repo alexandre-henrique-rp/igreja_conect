@@ -18,7 +18,7 @@
  */
 import type { Route } from "./+types/uploads";
 import { data } from "react-router";
-import { origemPermitida } from "~/lib/http.server";
+import { CorpoGrandeError, lerFormularioLimitado, origemPermitida } from "~/lib/http.server";
 import { podeEnviarUpload } from "~/lib/storage/acesso.server";
 import { createHash } from "node:crypto";
 import { getUserFromRequest } from "~/lib/session.server";
@@ -28,6 +28,13 @@ import { uploadObject } from "~/lib/storage/upload.server";
 import { enqueue, QUEUES } from "~/lib/storage/jobs.server";
 
 const ALLOWED_KINDS: StorageKind[] = ["image", "video", "audio", "document"];
+
+/**
+ * Teto do corpo da requisição: o maior arquivo aceito mais 1 MB para os campos
+ * e o envelope multipart. Antes, `request.formData()` lia o corpo inteiro para
+ * a memória e só depois comparava o tamanho com o limite (A7).
+ */
+const LIMITE_DO_CORPO = Math.max(...Object.values(STORAGE_CONFIG.maxSize)) + 1024 * 1024;
 
 export async function action({ request }: Route.ActionArgs) {
   // Resource route: fora da checagem de origem do React Router (X3).
@@ -46,7 +53,15 @@ export async function action({ request }: Route.ActionArgs) {
     return data({ error: "forbidden" }, { status: 403 });
   }
 
-  const formData = await request.formData();
+  let formData: FormData;
+  try {
+    formData = await lerFormularioLimitado(request, LIMITE_DO_CORPO);
+  } catch (e) {
+    if (e instanceof CorpoGrandeError) {
+      return data({ error: "file_too_large", maxBytes: LIMITE_DO_CORPO }, { status: 413 });
+    }
+    throw e;
+  }
   const file = formData.get("file");
   const kind = formData.get("kind");
   const contextId = formData.get("contextId");

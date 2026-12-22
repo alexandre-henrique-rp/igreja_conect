@@ -129,18 +129,22 @@ export async function markJobDone(jobId: string): Promise<void> {
 /**
  * Marca um job como FAILED. Se attempts < maxAttempts, volta pra PENDING
  * com backoff (scheduledAt = now + 5s * 2^attempts). Senão → DEAD.
+ *
+ * @returns `"DEAD"` quando desistiu, `"PENDING"` quando vai tentar de novo.
+ *   Quem chama decide o que fazer só na desistência (A8): marcar o upload
+ *   como FAILED e apagar o staging.
  */
-export async function markJobFailed(jobId: string, error: string): Promise<void> {
+export async function markJobFailed(jobId: string, error: string): Promise<"DEAD" | "PENDING"> {
   const prisma = await getPrisma();
   const job = await prisma.job.findUnique({ where: { id: jobId } });
-  if (!job) return;
+  if (!job) return "DEAD";
 
   if (job.attempts >= job.maxAttempts) {
     await prisma.job.update({
       where: { id: jobId },
       data: { status: "DEAD", lastError: error, completedAt: new Date() },
     });
-    return;
+    return "DEAD";
   }
 
   const backoffMs = 5_000 * Math.pow(2, job.attempts);
@@ -152,6 +156,35 @@ export async function markJobFailed(jobId: string, error: string): Promise<void>
       scheduledAt: new Date(Date.now() + backoffMs),
     },
   });
+  return "PENDING";
+}
+
+/**
+ * Devolve à fila os jobs que estavam RUNNING quando o processo parou (A8).
+ *
+ * O worker roda num único processo: no boot, nenhum job pode estar de fato em
+ * execução. Antes, o job interrompido por um restart ficava RUNNING para
+ * sempre e o upload, preso em "processando". Quem ainda tem tentativa volta a
+ * PENDING; quem já esgotou vira DEAD.
+ *
+ * @returns Quantos jobs foram recuperados.
+ */
+export async function recuperarJobsInterrompidos(): Promise<number> {
+  const prisma = await getPrisma();
+  const presos = await prisma.job.findMany({
+    where: { status: "RUNNING" },
+    select: { id: true, attempts: true, maxAttempts: true },
+  });
+  for (const j of presos) {
+    const morto = j.attempts >= j.maxAttempts;
+    await prisma.job.update({
+      where: { id: j.id },
+      data: morto
+        ? { status: "DEAD", lastError: "interrompido por reinício", completedAt: new Date() }
+        : { status: "PENDING", lastError: "interrompido por reinício", scheduledAt: new Date() },
+    });
+  }
+  return presos.length;
 }
 
 /**
