@@ -14,6 +14,14 @@ import type { SessionUser } from "./session.types";
 const WINDOW_MS = 60 * 60 * 1000; // 1 hora
 const MAX_FAILS = 3;
 
+/**
+ * Teto por IP no login, maior que o por conta. Muita gente da igreja entra
+ * pela mesma rede (mesmo IP público); com 3, três senhas erradas de pessoas
+ * diferentes trancariam todo mundo. A proteção de cada conta é o balde por
+ * e-mail, com 3; o por IP pega quem testa muitas contas de um mesmo lugar.
+ */
+export const LIMITE_FALHAS_POR_IP = 20;
+
 // Whitelist conservadora: só caracteres válidos em IPv4 e IPv6 (incluindo
 // notação `[::1]`). Tamanho máximo típico de um IP escrito é ≤ 45 chars.
 const IP_VALIDATION_REGEX = /^[0-9a-fA-F.:[\]]+$/;
@@ -62,7 +70,7 @@ function decodificarChave(chave: unknown): ChaveDecodificada | null {
   return null;
 }
 
-type Bucket = { count: number; firstAt: number };
+type Bucket = { count: number; firstAt: number; limite: number };
 const buckets = new Map<string, Bucket>();
 
 /** Limpa todos os buckets (testes). */
@@ -142,7 +150,7 @@ export function getBlockedIPs(): Bloqueio[] {
       buckets.delete(chave);
       continue;
     }
-    if (bucket.count < MAX_FAILS) continue;
+    if (bucket.count < bucket.limite) continue;
     const decodificada = decodificarChave(chave);
     if (!decodificada) continue;
     const retryAfter = Math.ceil((WINDOW_MS - (now - bucket.firstAt)) / 1000);
@@ -168,7 +176,8 @@ export function getBlockedIPs(): Bloqueio[] {
  */
 export function checkRateLimit(
   key: string,
-  result?: "success" | "fail"
+  result?: "success" | "fail",
+  limite: number = MAX_FAILS,
 ): { allowed: boolean; retryAfter?: number } {
   if (result === "success") {
     buckets.delete(key);
@@ -181,9 +190,9 @@ export function checkRateLimit(
     buckets.delete(key);
   }
 
-  const current = buckets.get(key) ?? { count: 0, firstAt: now };
+  const current = buckets.get(key) ?? { count: 0, firstAt: now, limite };
 
-  if (current.count >= MAX_FAILS) {
+  if (current.count >= current.limite) {
     const retryAfter = Math.ceil((WINDOW_MS - (now - current.firstAt)) / 1000);
     return { allowed: false, retryAfter: Math.max(1, retryAfter) };
   }

@@ -7,7 +7,7 @@
  * **RBAC:**
  * - VER: ADMIN/PASTOR/FINANCEIRO/SECRETARIO (assertCanSeeFinancialModule).
  *   SECRETARIO não vê lançamentos DIZIMO.
- * - EDIT status: ADMIN/PASTOR/FINANCEIRO (assertCanWriteLancamento).
+ * - EDIT status: `atualizarStatusLancamento` (RBAC de escrita + filtro de dízimo).
  *
  * **Ações futuras (TODO):**
  * - Estornar lançamento (criar entrada/saída oposta + marcar original como estornado)
@@ -30,10 +30,7 @@ import {
 } from "~/lib/lancamentos.server";
 import { NotFoundError } from "~/lib/errors";
 import { formatBRLFromCents } from "~/lib/money-format";
-import {
-  assertCanSeeFinancialModule,
-  assertCanWriteLancamento,
-} from "~/lib/rbac.server";
+import { assertCanSeeFinancialModule } from "~/lib/rbac.server";
 import { getSignedPreviewUrl } from "~/lib/storage/signed-url.server";
 import { userContext } from "~/lib/user-context";
 import type { Route } from "./+types/financeiro.lancamentos.$id";

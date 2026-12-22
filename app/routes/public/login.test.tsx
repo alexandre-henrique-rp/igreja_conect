@@ -353,11 +353,12 @@ describe("login — rate limit por IP", () => {
     expect((await tentar(CERTA, IP)).status).toBe(302);
   });
 
-  it("contador é por IP: outro IP não herda o bloqueio", async () => {
+  it("bloqueio da conta vale de qualquer IP; outra conta segue livre", async () => {
+    // Antes o balde era só por IP: trocar de IP destravava a mesma conta.
     for (let i = 0; i < 3; i++) await tentar(ERRADA, IP);
-    expect((await tentar(ERRADA, IP)).status).toBe(429);
+    expect((await tentar(ERRADA, { "x-forwarded-for": "10.0.0.100" })).status).toBe(429);
     expect(
-      (await tentar(ERRADA, { "x-forwarded-for": "10.0.0.100" })).status,
+      (await tentar({ email: "outra@igreja.local", senha: "x" }, { "x-forwarded-for": "10.0.0.100" })).status,
     ).toBe(401);
   });
 
@@ -372,11 +373,56 @@ describe("login — rate limit por IP", () => {
 
   it("payload inválido também conta como tentativa", async () => {
     for (let i = 0; i < 3; i++) {
-      expect((await tentar({ email: "nao-eh-email", senha: "x" }, IP)).status).toBe(
-        422,
+      expect((await tentar({ email: "nao-eh-email", senha: "x" }, IP)).status).toBe(422);
+    }
+    expect((await tentar({ email: "nao-eh-email", senha: "x" }, IP)).status).toBe(429);
+  });
+
+  /**
+   * S5. O sucesso zerava o balde do IP inteiro: alternar duas senhas erradas
+   * contra a vítima com um login válido na própria conta testava senhas sem
+   * limite. Agora o sucesso zera só a conta que entrou.
+   */
+  it("login válido em outra conta não destrava a conta atacada", async () => {
+    await prismaTest.membro.create({
+      data: {
+        nome: "Atacante",
+        email: "atacante@igreja.local",
+        tipo: "MEMBRO_ATIVO",
+        cargo: "SECRETARIO",
+        senhaHash: await hashPassword("senha-do-atacante-1"),
+      },
+    });
+    const DO_ATACANTE = { email: "atacante@igreja.local", senha: "senha-do-atacante-1" };
+    await tentar(ERRADA, IP);
+    await tentar(ERRADA, IP);
+    expect((await tentar(DO_ATACANTE, IP)).status).toBe(302);
+    await tentar(ERRADA, IP);
+    expect((await tentar(ERRADA, IP)).status).toBe(429);
+  });
+
+  it("rotacionar o primeiro valor do X-Forwarded-For não dá balde novo", async () => {
+    // O proxy escreve o IP real no fim; o começo é texto do cliente.
+    for (let i = 0; i < 25; i++) {
+      await tentar(
+        { email: `vitima${i}@igreja.local`, senha: "x" },
+        { "x-forwarded-for": `1.2.3.${i}, 203.0.113.50` },
       );
     }
-    expect((await tentar(ERRADA, IP)).status).toBe(429);
+    const r = await tentar(
+      { email: "nova-vitima@igreja.local", senha: "x" },
+      { "x-forwarded-for": "9.9.9.9, 203.0.113.50" },
+    );
+    expect(r.status).toBe(429);
+  });
+
+  it("rede compartilhada: três pessoas errando uma vez não trancam a quarta", async () => {
+    // Na igreja, todo mundo sai pelo mesmo IP público.
+    const rede = { "x-forwarded-for": "198.51.100.20" };
+    for (const email of ["a@igreja.local", "b@igreja.local", "c@igreja.local"]) {
+      expect((await tentar({ email, senha: "x" }, rede)).status).toBe(401);
+    }
+    expect((await tentar(CERTA, rede)).status).toBe(302);
   });
 
   it("o campo clientIP do formulário não serve de chave: rotacioná-lo não burla o limite", async () => {

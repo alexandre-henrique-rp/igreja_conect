@@ -20,6 +20,7 @@ import { redirect } from "react-router";
 import { deleteSession, sessionCookie } from "~/lib/session.server";
 import { safeLog, logAction } from "~/lib/audit.server";
 import { getUserFromRequest } from "~/lib/session.server";
+import { obterIpCliente } from "~/lib/client-ip.server";
 
 /**
  * Action: deleta a sessão do DB (se houver) e redireciona para /login
@@ -32,10 +33,8 @@ import { getUserFromRequest } from "~/lib/session.server";
 export async function action({ request }: Route.ActionArgs): Promise<Response> {
   const sid = await sessionCookie.parse(request.headers.get("Cookie"));
   const user = await getUserFromRequest(request);
-  const ip =
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-    request.headers.get("x-real-ip") ??
-    "unknown";
+  // Mesma fonte de IP do login (ver `client-ip.server.ts`).
+  const ip = obterIpCliente(request) ?? "unknown";
 
   if (typeof sid === "string" && sid) {
     await deleteSession(sid);

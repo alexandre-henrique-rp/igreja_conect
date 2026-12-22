@@ -27,7 +27,13 @@ import { verifyCredentials } from "~/lib/auth.server";
 import { LoginSchema } from "~/lib/schemas/auth";
 import { safeLog, logAction } from "~/lib/audit.server";
 import { createSession, getUserFromRequest, serializeSessionCookie } from "~/lib/session.server";
-import { chaveDeEmail, chaveDeIp, checkRateLimit } from "~/lib/rate-limit.server";
+import {
+  LIMITE_FALHAS_POR_IP,
+  chaveDeEmail,
+  chaveDeIp,
+  checkRateLimit,
+} from "~/lib/rate-limit.server";
+import { obterIpCliente } from "~/lib/client-ip.server";
 import { CorpoGrandeError, lerFormularioLimitado } from "~/lib/http.server";
 
 /**
@@ -81,25 +87,29 @@ export async function action({ request }: Route.ActionArgs) {
     throw e;
   }
 
-  // IP só a partir de headers de proxy. O campo `clientIP` do formulário foi
-  // removido: vinha do navegador, logo era escolhido por quem enviava — servia
-  // tanto para forjar o endereço na auditoria quanto para trocar de balde de
-  // rate limit a cada tentativa.
-  const ip =
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    request.headers.get("x-real-ip") ||
-    "unknown";
+  // IP de fonte que o cliente não escolhe (S5): endereço da conexão ou o valor
+  // que o proxy confiável escreveu no fim do `X-Forwarded-For`. Antes era o
+  // primeiro valor do cabeçalho, escrito pelo cliente.
+  const ip = obterIpCliente(request) ?? "unknown";
 
   const emailBruto = String(formData.get("email") ?? "").trim().toLowerCase();
 
-  // Chave do rate limit. Com IP conhecido, conta por IP. Sem IP (sem proxy na
-  // frente, caso típico de desenvolvimento), conta por e-mail: usar um balde
-  // único "unknown" trancaria a aplicação inteira por uma hora depois de três
-  // senhas erradas de qualquer pessoa.
-  const rateLimitKey =
-    ip !== "unknown" ? chaveDeIp(ip) : chaveDeEmail(emailBruto || "desconhecido");
+  // Dois baldes, e qualquer um bloqueia:
+  // - por conta (3 falhas/h): protege cada conta, independente do IP;
+  // - por IP (20 falhas/h): pega quem testa muitas contas do mesmo lugar, sem
+  //   trancar a rede da igreja inteira por três senhas erradas.
+  const chaveConta = chaveDeEmail(emailBruto || "desconhecido");
+  const chaveRede = ip !== "unknown" ? chaveDeIp(ip) : null;
+  const registrarFalha = () => {
+    checkRateLimit(chaveConta, "fail");
+    if (chaveRede) checkRateLimit(chaveRede, "fail", LIMITE_FALHAS_POR_IP);
+  };
 
-  const rl = checkRateLimit(rateLimitKey);
+  const porConta = checkRateLimit(chaveConta);
+  const porRede = chaveRede
+    ? checkRateLimit(chaveRede, undefined, LIMITE_FALHAS_POR_IP)
+    : { allowed: true as const };
+  const rl = !porConta.allowed ? porConta : porRede;
   if (!rl.allowed) {
     // Só console. Gravar uma linha em `AuditLog` a cada POST bloqueado deixava
     // um anônimo encher o banco sem limite (X2); as falhas que levaram ao
@@ -136,7 +146,7 @@ export async function action({ request }: Route.ActionArgs) {
     }
     // Payload inválido também é tentativa: um atacante que não quisesse ser
     // contado bastava mandar o campo fora do formato.
-    checkRateLimit(rateLimitKey, "fail");
+    registrarFalha();
     safeLog({
       action: "login",
       result: "invalid_payload",
@@ -154,7 +164,7 @@ export async function action({ request }: Route.ActionArgs) {
   // 2. verifyCredentials (mensagem unificada)
   const user = await verifyCredentials(parsed.data.email, parsed.data.senha);
   if (!user) {
-    checkRateLimit(rateLimitKey, "fail");
+    registrarFalha();
     safeLog({
       action: "login",
       result: "invalid_credentials",
@@ -172,7 +182,10 @@ export async function action({ request }: Route.ActionArgs) {
   }
 
   // 3. Sucesso: zera o contador, cria sessão, seta cookie, redireciona
-  checkRateLimit(rateLimitKey, "success");
+  // Sucesso zera só o balde da conta. Zerar o do IP deixava alternar duas
+  // senhas erradas contra a vítima com um login válido na própria conta e
+  // testar senhas sem limite (S5).
+  checkRateLimit(chaveConta, "success");
   const remember = parsed.data.manterConectado === true;
   const sid = await createSession(user.id, undefined, { remember });
   safeLog({

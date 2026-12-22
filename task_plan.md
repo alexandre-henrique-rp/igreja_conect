@@ -4,10 +4,10 @@
 Corrigir os bugs da auditoria do Igreja Conect (RR7 + Prisma + SQLite), em ordem de severidade e depois os itens de frontend/CSS, com cada fase entregando um incremento funcional e testável, escrevendo o teste que falha antes da correção (TDD).
 
 ## Next Step
-Fase 20 fica aberta só pelo S5 (depende do número de proxies). Seguir para a Fase 21 (datas), que não depende de decisão.
+Fase 21: datas (evento no fuso de São Paulo, patrimônio, escalas em meia-noite UTC com migração, guarda de convenção). Depois 22 com as decisões 2–4 do usuário.
 
 ## Current Phase
-Phase 20
+Phase 21
 
 ## Phases
 
@@ -311,14 +311,14 @@ Phase 20
 - [x] S4/S11: senha via convite derruba todas as sessões e grava `senha.definida_via_convite`; convite novo revoga os pendentes; membro sem cargo não usa convite
 - [x] X2: `lerFormularioLimitado` (8 KB no `/login`, vale sem `Content-Length`); tentativa bloqueada não grava `AuditLog`
 - [x] X3: `origemPermitida` nas quatro rotas `/api/*` que alteram dados
-- [ ] S5: rate limit por IP+e-mail e IP de proxy confiável — **aguardando o número de proxies na frente do Node** (também afeta `logout.tsx`)
-- **Status:** in_progress
+- [x] S5: `obterIpCliente` com `TRUST_PROXY_HOPS` (padrão 1, lido pela direita do XFF; 0 usa a conexão); `server.mjs` substitui `react-router-serve` e grava o endereço da conexão; dois baldes no login (conta: 3, IP: 20) e sucesso zera só a conta; logout usa a mesma fonte
+- **Status:** complete
 
 ### Phase 21: Datas
 - [ ] Evento gravado no fuso de São Paulo (#2); patrimônio com `formatCalendarDateBR` (#3)
 - [ ] Escalas: lista e geração em meia-noite UTC, migração das 03:00Z (#2, #3)
 - [ ] Guarda de convenção detecta `new Date(y,m,d)`, `toLocaleDateString` sem `timeZone` e ISO local sem offset
-- **Status:** pending
+- **Status:** in_progress
 
 ### Phase 22: Regras de escalas
 - [ ] LIDER escreve só onde lidera (#4, #8, #12); regeração preserva o que não deve ser apagado (#1) — **depende de decisão**

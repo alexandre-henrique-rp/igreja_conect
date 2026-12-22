@@ -1626,3 +1626,24 @@ dividem o objeto físico; os novos não.
 - **X3**: o React Router não checa origem em resource routes; a checagem
   própria usa o host da requisição e o de `BASE_URL`, sem repetir o domínio.
 - **S5 pendente**: depende de quantos proxies ficam na frente do Node.
+
+## S5 corrigido (decisão do usuário: padrão 1 proxy, configurável)
+
+- `app/lib/client-ip.server.ts`: IP pela **direita** do `X-Forwarded-For`
+  (`TRUST_PROXY_HOPS`); com 0, ou com cabeçalho ausente/curto, usa o endereço
+  da conexão. O valor vindo do navegador nunca é usado.
+- `server.mjs` substitui `react-router-serve`, com o mesmo comportamento
+  (compressão, estáticos com cache imutável, morgan, sem `x-powered-by`), e
+  grava `socket.remoteAddress` num cabeçalho interno sempre sobrescrito.
+- Login com dois baldes: conta (3 falhas/h) e IP (20 falhas/h, para não
+  trancar a rede da igreja). Sucesso zera só a conta.
+- Verificado ponta a ponta subindo o servidor: 20 tentativas com
+  `X-Forwarded-For` e cabeçalho interno forjados, e-mails diferentes → a 21ª
+  dá 429. O IP usado foi o da conexão, não os forjados.
+- Pego no caminho: com `import` estático, o React carregava em modo
+  desenvolvimento e o React DOM em produção (o `NODE_ENV` era definido depois
+  dos imports) e toda página dava 500. Também um import de `rbac.server` que
+  sobrou sem uso em `financeiro.lancamentos.$id.tsx` quebrava o build.
+
+**Deploy**: a imagem passa a rodar `node server.mjs` e define
+`TRUST_PROXY_HOPS=1`. Com proxy, publicar o Node só na rede interna.
