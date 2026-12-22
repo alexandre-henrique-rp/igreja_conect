@@ -20,6 +20,7 @@
 import { prisma } from "~/db/prisma.server";
 import { NotFoundError, BusinessRuleError } from "./errors";
 import type { SessionUser } from "./session.types";
+import { assertCanOperarMinisterio } from "./rbac.server";
 
 export type { StatusEscala } from "../../generated/prisma/client";
 
@@ -127,25 +128,11 @@ function assertPodeEscrever(user: SessionUser): void {
 /**
  * Verifica se o usuário pode gerenciar escalas do ministério informado.
  *
- * ADMIN, PASTOR e SECRETARIO são perfis da igreja inteira e passam sem vínculo.
- * O LIDER_MINISTERIO escreve apenas no ministério ao qual pertence.
+ * Regra única em `podeOperarMinisterio`: o LIDER_MINISTERIO escreve só onde é
+ * líder. Antes bastava qualquer vínculo com o ministério (#4).
  */
 async function assertPodeGerenciarMinisterio(ministerioId: string, user: SessionUser): Promise<void> {
-  if (user.cargo && (CARGO_ESCRITA_GLOBAL as readonly string[]).includes(user.cargo)) {
-    return;
-  }
-
-  if (user.cargo === "LIDER_MINISTERIO") {
-    const vinculo = await prisma.ministerioMembro.findUnique({
-      where: { membroId_ministerioId: { membroId: user.id, ministerioId } },
-    });
-    if (!vinculo) {
-      throw new Response("Você não pertence a este ministério.", { status: 403 });
-    }
-    return;
-  }
-
-  throw new Response("Acesso restrito.", { status: 403 });
+  assertCanOperarMinisterio(user, ministerioId);
 }
 
 const escalaComVoluntariosSelect = {
@@ -242,17 +229,11 @@ export async function listarEscalas(
 
   const where: Record<string, unknown> = {};
 
-  if (user.cargo === "LIDER_MINISTERIO") {
-    const ministerios = await prisma.ministerioMembro.findMany({
-      where: { membroId: user.id },
-      select: { ministerioId: true },
-    });
-    where.ministerioId = { in: ministerios.map((m) => m.ministerioId) };
-  }
-
-  if (ministerioId) {
-    where.ministerioId = ministerioId;
-  }
+  // LIDER_MINISTERIO vê só os ministérios que lidera — não os que é membro.
+  // O filtro opcional se combina com o escopo em vez de substituí-lo.
+  const escopo =
+    user.cargo === "LIDER_MINISTERIO" ? { ministerioId: { in: user.ministeriosLiderados } } : {};
+  where.AND = [escopo, ministerioId ? { ministerioId } : {}];
 
   const raw = await prisma.escala.findMany({
     where,
@@ -283,7 +264,8 @@ export async function buscarEscala(id: string, user: SessionUser): Promise<Escal
     select: escalaComVoluntariosSelect,
   });
 
-  if (!raw) {
+  // Fora do escopo do líder é 404, não 403: não confirma que o id existe (#12).
+  if (!raw || (user.cargo === "LIDER_MINISTERIO" && !user.ministeriosLiderados.includes(raw.ministerioId))) {
     throw new NotFoundError("Escala não encontrada.");
   }
 

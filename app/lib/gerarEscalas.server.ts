@@ -1,6 +1,6 @@
 import { intervaloDoMes } from "./date";
 import { prisma } from "~/db/prisma.server";
-import { assertCanManageMinisterios } from "./rbac.server";
+import { assertCanManageMinisterios, assertCanOperarMinisterio } from "./rbac.server";
 import { NotFoundError } from "./errors";
 import { logAction } from "./audit.server";
 import type { SessionUser } from "./session.types";
@@ -18,7 +18,7 @@ export async function gerarEscalasMes(
   ano: number,
   user: SessionUser,
 ): Promise<{ escalasCriadas: number }> {
-  assertCanManageMinisterios(user);
+  assertCanOperarMinisterio(user, ministerioId);
 
   const ministerio = await prisma.ministerio.findUnique({
     where: { id: ministerioId },

@@ -11,9 +11,10 @@ import { Form, Link, useNavigation, useFetcher } from "react-router";
 import type { Route } from "./+types/ministerios.$id";
 import { userContext } from "~/lib/user-context";
 import {
-  assertCanManageMinisterios,
+  assertCanOperarMinisterio,
   assertCanReadMinisterio,
   canManageMinisterios,
+  podeOperarMinisterio,
 } from "~/lib/rbac.server";
 import { escopoDeMembros } from "~/lib/members.server";
 import { prisma } from "~/db/prisma.server";
@@ -93,6 +94,10 @@ export async function loader({ context, params }: Route.LoaderArgs) {
   // incluía LIDER_MINISTERIO, então a tela mostrava botões de edição que o
   // service recusava com 403 a cada clique.
   const canEdit = canManageMinisterios(user);
+  // Dia a dia do ministério (escalas, agenda, funções): inclui o líder no
+  // ministério que ele lidera. Editar o ministério e seus integrantes segue
+  // em `canEdit`.
+  const canOperar = podeOperarMinisterio(user, ministerioId);
 
   // Membros disponíveis para adicionar (excluindo já vinculados). Só vai a
   // quem pode adicionar: era a lista de nomes da igreja inteira entregue a
@@ -157,6 +162,7 @@ export async function loader({ context, params }: Route.LoaderArgs) {
     })),
     membrosDisponiveis,
     canEdit,
+    canOperar,
     atividades,
   };
 }
@@ -168,11 +174,14 @@ export async function action({ context, request, params }: Route.ActionArgs) {
   const user = context.get(userContext);
   if (!user) throw new Response("Não autenticado.", { status: 401 });
 
-  // Mesma regra que cada service aplica; a lista local divergia dela.
-  assertCanManageMinisterios(user);
+  // Gate da rota: quem não opera este ministério não submete nada. Cada
+  // service reaplica a própria regra — `assertCanManageMinisterios` para editar
+  // o ministério e seus integrantes, `assertCanOperarMinisterio` para escalas,
+  // agenda e funções.
 
   const ministerioId = params.id;
   if (!ministerioId) throw new Response("ID não fornecido.", { status: 400 });
+  assertCanOperarMinisterio(user, ministerioId);
 
   const formData = await request.formData();
   const intent = formData.get("intent");
@@ -448,7 +457,7 @@ function tipoLabel(tipo: string | null): string {
 // ─────────────────────────────────────────────────────────────
 
 export default function MinisterioEditar({ loaderData, actionData }: Route.ComponentProps) {
-  const { ministerio, membros, membrosDisponiveis, canEdit, funcoes, atividades } = loaderData;
+  const { ministerio, membros, membrosDisponiveis, canEdit, canOperar, funcoes, atividades } = loaderData;
   const navigation = useNavigation();
   const isSubmitting = navigation.state === "submitting";
   const fetcher = useFetcher();
@@ -772,7 +781,7 @@ export default function MinisterioEditar({ loaderData, actionData }: Route.Compo
       </Form>
 
       {/* ── Gerar Escalas do Mês ── */}
-      {canEdit && (
+      {canOperar && (
         <div className="bg-surface border border-border rounded-2xl p-5 shadow-xs mb-5">
           <div className="flex items-center justify-between gap-4">
             <div className="flex-1">
@@ -803,12 +812,12 @@ export default function MinisterioEditar({ loaderData, actionData }: Route.Compo
       )}
 
       {/* ── Card: Funções do Ministério ── */}
-      {canEdit && (
+      {canOperar && (
         <div className="mb-5">
           <GerenciarFuncoes
             ministerioId={ministerio.id}
             funcoes={funcoes}
-            canEdit={canEdit}
+            canEdit={canOperar}
           />
         </div>
       )}
@@ -910,7 +919,7 @@ export default function MinisterioEditar({ loaderData, actionData }: Route.Compo
                   <th className="text-left px-6 py-3 text-xs font-bold text-muted uppercase tracking-wider">
                     Status
                   </th>
-                  {canEdit && (
+                  {canOperar && (
                     <th className="text-right px-6 py-3 text-xs font-bold text-muted uppercase tracking-wider">
                       Ações
                     </th>
@@ -935,7 +944,7 @@ export default function MinisterioEditar({ loaderData, actionData }: Route.Compo
                       )}
                     </td>
                     <td className="px-6 py-4">
-                      {canEdit ? (
+                      {canOperar ? (
                         <Form method="post" className="inline">
                           <input type="hidden" name="intent" value="atribuir-funcao" />
                           <input type="hidden" name="vinculoId" value={membro.vinculoId} />
@@ -960,7 +969,7 @@ export default function MinisterioEditar({ loaderData, actionData }: Route.Compo
                         Ativo
                       </span>
                     </td>
-                    {canEdit && (
+                    {canOperar && (
                       <td className="px-6 py-4">
                         <div className="flex items-center justify-end gap-2">
                           {/* Disponibilidade */}
@@ -975,6 +984,7 @@ export default function MinisterioEditar({ loaderData, actionData }: Route.Compo
                               <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
                             </svg>
                           </button>
+                          {canEdit && (<>
                           <Form method="post">
                             <input type="hidden" name="intent" value="toggle-lider" />
                             <input type="hidden" name="membroId" value={membro.membroId} />
@@ -1003,6 +1013,7 @@ export default function MinisterioEditar({ loaderData, actionData }: Route.Compo
                               </svg>
                             </button>
                           </Form>
+                          </>)}
                         </div>
                       </td>
                     )}

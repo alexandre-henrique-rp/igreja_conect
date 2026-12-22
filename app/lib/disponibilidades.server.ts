@@ -1,7 +1,7 @@
 import { intervaloDoMes, toUtcDayEnd, toUtcDayStart } from "./date";
 import { prisma } from "~/db/prisma.server";
-import { assertCanManageMinisterios } from "./rbac.server";
-import { NotFoundError } from "./errors";
+import { assertCanOperarMinisterio } from "./rbac.server";
+import { BusinessRuleError, NotFoundError } from "./errors";
 import { logAction } from "./audit.server";
 import type { SessionUser } from "./session.types";
 import {
@@ -49,8 +49,8 @@ export async function criarAtividade(
   input: unknown,
   user: SessionUser,
 ) {
-  assertCanManageMinisterios(user);
   const parsed = CriarAtividadeSchema.parse(input);
+  assertCanOperarMinisterio(user, parsed.ministerioId);
 
   const atividade = await prisma.atividadeMinisterio.create({
     data: {
@@ -80,8 +80,6 @@ export async function criarAtividade(
 }
 
 export async function removerAtividade(id: string, user: SessionUser) {
-  assertCanManageMinisterios(user);
-
   const atividade = await prisma.atividadeMinisterio.findUnique({
     where: { id },
     select: { id: true, ministerioId: true },
@@ -89,6 +87,8 @@ export async function removerAtividade(id: string, user: SessionUser) {
   if (!atividade) {
     throw new NotFoundError("Atividade não encontrada.");
   }
+  // Checa o ministério do próprio registro: o id vem do formulário.
+  assertCanOperarMinisterio(user, atividade.ministerioId);
 
   await prisma.atividadeMinisterio.delete({ where: { id } });
   await logAction({
@@ -127,8 +127,17 @@ export async function criarIndisponibilidade(
   input: unknown,
   user: SessionUser,
 ) {
-  assertCanManageMinisterios(user);
   const parsed = CriarIndisponibilidadeSchema.parse(input);
+  assertCanOperarMinisterio(user, parsed.ministerioId);
+
+  // Só de quem é do ministério (#13): o `membroId` vem do formulário.
+  const vinculo = await prisma.ministerioMembro.findUnique({
+    where: { membroId_ministerioId: { membroId: parsed.membroId, ministerioId: parsed.ministerioId } },
+    select: { id: true },
+  });
+  if (!vinculo) {
+    throw new BusinessRuleError("Este membro não faz parte do ministério.");
+  }
 
   const indisp = await prisma.indisponibilidadeMembro.create({
     data: {
@@ -156,8 +165,6 @@ export async function criarIndisponibilidade(
 }
 
 export async function removerIndisponibilidade(id: string, user: SessionUser) {
-  assertCanManageMinisterios(user);
-
   const indisp = await prisma.indisponibilidadeMembro.findUnique({
     where: { id },
     select: { id: true, ministerioId: true, membroId: true },
@@ -165,6 +172,7 @@ export async function removerIndisponibilidade(id: string, user: SessionUser) {
   if (!indisp) {
     throw new NotFoundError("Indisponibilidade não encontrada.");
   }
+  assertCanOperarMinisterio(user, indisp.ministerioId);
 
   await prisma.indisponibilidadeMembro.delete({ where: { id } });
   await logAction({
@@ -182,7 +190,7 @@ export async function gerarCultosRecorrentes(
   ano: number,
   user: SessionUser,
 ) {
-  assertCanManageMinisterios(user);
+  assertCanOperarMinisterio(user, ministerioId);
 
   const ministerio = await prisma.ministerio.findUnique({
     where: { id: ministerioId },

@@ -259,6 +259,34 @@ export function assertCanManageMinisterios(user: SessionUser): void {
   }
 }
 
+/** Cargos que operam qualquer ministério (escalas, agenda, funções). */
+const OPERACAO_GLOBAL_MINISTERIOS = ["ADMIN", "PASTOR", "SECRETARIO"] as const;
+
+/**
+ * `true` se o usuário opera o dia a dia do ministério: escalas, geração
+ * automática, atividades, indisponibilidades e funções.
+ *
+ * ADMIN, PASTOR e SECRETARIO operam qualquer um. O LIDER_MINISTERIO opera só
+ * os que **lidera** (`MinisterioMembro.lider = true`, em
+ * `user.ministeriosLiderados`). Antes, nas escalas, bastava ser membro comum
+ * do ministério; nos outros services o líder levava 403 até no próprio.
+ *
+ * Criar, editar ou excluir o ministério e mudar seus integrantes continuam em
+ * `assertCanManageMinisterios`.
+ */
+export function podeOperarMinisterio(user: SessionUser, ministerioId: string): boolean {
+  if (!user.cargo) return false;
+  if ((OPERACAO_GLOBAL_MINISTERIOS as readonly string[]).includes(user.cargo)) return true;
+  return user.cargo === "LIDER_MINISTERIO" && user.ministeriosLiderados.includes(ministerioId);
+}
+
+/** Lança 403 se o usuário não opera o ministério (ver `podeOperarMinisterio`). */
+export function assertCanOperarMinisterio(user: SessionUser, ministerioId: string): void {
+  if (!podeOperarMinisterio(user, ministerioId)) {
+    throw new Response("Você não pode operar este ministério.", { status: 403 });
+  }
+}
+
 /** Cargos que leem qualquer ministério. */
 const LEITURA_GLOBAL_MINISTERIOS = ["ADMIN", "PASTOR", "SECRETARIO", "FINANCEIRO"] as const;
 
