@@ -11,6 +11,7 @@ import { z } from "zod";
 import ItemEstoqueSearchBar from "~/components/ItemEstoqueSearchBar";
 import KpiEstoque from "~/components/KpiEstoque";
 import TabelaItensEstoque from "~/components/TabelaItensEstoque";
+import { Modal } from "~/components/ds";
 import {
   arquivarItem,
   criarItem,
@@ -705,60 +706,12 @@ export default function EstoqueDashboard({ loaderData }: Route.ComponentProps) {
         </div>
       </div>
 
-      {isMovModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center">
-          <div
-            className="absolute inset-0 bg-fg/60 backdrop-blur-sm"
-            onClick={() => setIsMovModalOpen(false)}
-          ></div>
-          <div className="relative bg-surface w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200">
-            <div className="p-6 border-b border-surface-2 flex justify-between items-center bg-surface-2/50">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-success-soft rounded-lg flex items-center justify-center text-success shrink-0">
-                  <svg
-                    className="w-5 h-5 text-success"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"
-                    />
-                  </svg>
-                </div>
-                <div>
-                  <h3 className="text-xl font-bold text-fg font-headline">
-                    Nova Movimentação
-                  </h3>
-                  <p className="text-sm text-muted">
-                    Registre entrada ou saída de itens.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="p-2 text-subtle hover:bg-border/50 rounded-lg transition-colors cursor-pointer"
-                onClick={() => setIsMovModalOpen(false)}
-              >
-                <svg
-                  className="w-5 h-5"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M6 18L18 6M6 6l12 12"
-                  />
-                </svg>
-              </button>
-            </div>
-
+      <Modal
+        open={isMovModalOpen}
+        onClose={() => setIsMovModalOpen(false)}
+        title="Nova Movimentação"
+        description="Registre entrada ou saída de itens."
+      >
             <Form method="post">
               <input type="hidden" name="intent" value="movimentacao" />
 
@@ -904,64 +857,14 @@ export default function EstoqueDashboard({ loaderData }: Route.ComponentProps) {
                 </button>
               </div>
             </Form>
-          </div>
-        </div>
-      )}
+      </Modal>
 
-      {isNewModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center">
-          <div
-            className="absolute inset-0 bg-fg/60 backdrop-blur-sm"
-            onClick={() => setIsNewModalOpen(false)}
-          ></div>
-          <div className="relative bg-surface w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200">
-            <div className="p-6 border-b border-surface-2 flex justify-between items-center bg-surface-2/50">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-accent-soft-2 rounded-lg flex items-center justify-center text-accent shrink-0">
-                  <svg
-                    className="w-5 h-5 text-accent"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M12 4v16m8-8H4"
-                    />
-                  </svg>
-                </div>
-                <div>
-                  <h3 className="text-xl font-bold text-fg font-headline">
-                    Novo Produto
-                  </h3>
-                  <p className="text-sm text-muted">
-                    Cadastre um novo item no estoque.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="p-2 text-subtle hover:bg-border/50 rounded-lg transition-colors cursor-pointer"
-                onClick={() => setIsNewModalOpen(false)}
-              >
-                <svg
-                  className="w-5 h-5"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M6 18L18 6M6 6l12 12"
-                  />
-                </svg>
-              </button>
-            </div>
-
+      <Modal
+        open={isNewModalOpen}
+        onClose={() => setIsNewModalOpen(false)}
+        title="Novo Produto"
+        description="Cadastre um novo item no estoque."
+      >
             <Form method="post">
               <input type="hidden" name="intent" value="criar" />
 
@@ -1089,64 +992,15 @@ export default function EstoqueDashboard({ loaderData }: Route.ComponentProps) {
                 </button>
               </div>
             </Form>
-          </div>
-        </div>
-      )}
+      </Modal>
 
-      {isEditModalOpen && editingProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center">
-          <div
-            className="absolute inset-0 bg-fg/60 backdrop-blur-sm"
-            onClick={() => setIsEditModalOpen(false)}
-          ></div>
-          <div className="relative bg-surface w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200">
-            <div className="p-6 border-b border-surface-2 flex justify-between items-center bg-surface-2/50">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-accent-soft-2 rounded-lg flex items-center justify-center text-accent shrink-0">
-                  <svg
-                    className="w-5 h-5 text-accent"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"
-                    />
-                  </svg>
-                </div>
-                <div>
-                  <h3 className="text-xl font-bold text-fg font-headline">
-                    Editar Produto
-                  </h3>
-                  <p className="text-sm text-muted">
-                    Atualize os detalhes do item no estoque.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="p-2 text-subtle hover:bg-border/50 rounded-lg transition-colors cursor-pointer"
-                onClick={() => setIsEditModalOpen(false)}
-              >
-                <svg
-                  className="w-5 h-5"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M6 18L18 6M6 6l12 12"
-                  />
-                </svg>
-              </button>
-            </div>
-
+      <Modal
+        open={isEditModalOpen && Boolean(editingProduct)}
+        onClose={() => setIsEditModalOpen(false)}
+        title="Editar Produto"
+        description="Atualize os detalhes do item no estoque."
+      >
+        {editingProduct && (
             <Form method="post">
               <input type="hidden" name="intent" value="editar" />
               <input type="hidden" name="id" value={editingProduct.id} />
@@ -1264,9 +1118,8 @@ export default function EstoqueDashboard({ loaderData }: Route.ComponentProps) {
                 </button>
               </div>
             </Form>
-          </div>
-        </div>
-      )}
+        )}
+      </Modal>
     </main>
   );
 }

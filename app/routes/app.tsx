@@ -67,6 +67,8 @@ export default function AppShell() {
       <Sidebar
         user={user}
         alertasNaoLidos={alertasNaoLidos}
+        collapsed={sidebarCollapsed}
+        onToggleCollapsed={() => setSidebarCollapsed((c) => !c)}
       />
       <MobileNavigation
         user={user}

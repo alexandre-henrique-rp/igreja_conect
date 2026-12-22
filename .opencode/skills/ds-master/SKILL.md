@@ -77,12 +77,21 @@ Todos os primitivos aceitam `className?: string` para overrides Tailwind extras.
 
 ---
 
+### Diálogos
+- `Modal`, `ModalBody`, `ModalFooter` — `open`, `onClose`, `title`, `description?`, `hideClose?`.
+  Já traz `role="dialog"`, `aria-modal`, Escape, clique fora, trava de foco, trava de scroll e devolução de foco a quem abriu.
+  Empilhado sobre outro diálogo (`<Dialog>` legado incluso), só a camada de cima reage ao teclado (`~/lib/modal-stack`).
+  Envolva o formulário inteiro (`<Form>` ou `fetcher.Form`) com `ModalBody` e `ModalFooter` dentro, para o botão de enviar continuar no formulário.
+
+---
+
 ## 3. Regras inegociáveis
 
 1. **Cores literais proibidas.** Use tokens semânticos. Se precisar de cor nova,
    adicione um token em `app/app.css` (`@theme`).
-2. **Não criar componente novo de botão/card/badge.** Use `<Button>`,
-   `<Card>`, `<Badge>`, `<KpiCard>` com variante.
+2. **Não criar componente novo de botão/card/badge/modal.** Use `<Button>`,
+   `<Card>`, `<Badge>`, `<KpiCard>`, `<Modal>` com variante. Overlay
+   `fixed inset-0` montado à mão quebra `modal-convention.test.ts`.
 3. **Toda rota autenticada** começa com `<PageHeader>` + `<Section>` + `<Card>`.
 4. **Toda rota pública** usa `<AuthLayout>` (auth pages) ou `<LandingLayout>`.
 5. **Todo primitivo aceita `className`** para overrides pontuais.

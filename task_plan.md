@@ -4,10 +4,10 @@
 Corrigir os bugs da auditoria do Igreja Conect (RR7 + Prisma + SQLite), em ordem de severidade e depois os itens de frontend/CSS, com cada fase entregando um incremento funcional e testável, escrevendo o teste que falha antes da correção (TDD).
 
 ## Next Step
-Fase 15: frontend e CSS. Trocar as cores literais de `CardMembro.tsx` por tokens, unificar os modais de `ministerios.$id.tsx` e `membros.novo.tsx` no `ds/Modal` (com `role="dialog"`, Escape e focus trap), remover as regras duplicadas `.empty-illustration` e `.main-area` do `app.css`, e confirmar `sidebarCollapsed` em `app.tsx` versus `Sidebar.tsx` antes de mexer.
+Fase 16: cobertura restante da auditoria. Auditar patrimônio, escalas, eventos, acolhimento, alertas, storage e sessão/auth, que ainda não foram revisados linha a linha, e registrar os achados novos antes de corrigir.
 
 ## Current Phase
-Phase 15
+Phase 16
 
 ## Phases
 
@@ -217,16 +217,21 @@ Phase 15
 
 
 ### Phase 15: Frontend e CSS (médio e baixo)
-- [ ] Trocar cores literais em `CardMembro.tsx` ~53 e ~55 por tokens
-- [ ] Unificar modal no `ds/Modal` (role=dialog, Escape, focus trap) em `ministerios.$id.tsx` ~1038 e ~1069 e em `membros.novo.tsx` ~181-183
-- [ ] Remover regras duplicadas `.empty-illustration` e `.main-area` em `app/app.css`
-- [ ] Trocar topo para `var(--topbar-h)`
-- [ ] Corrigir `lang` para pt-BR nos docs
-- [ ] Confirmar `sidebarCollapsed` em `app.tsx` versus `Sidebar.tsx` antes de alterar
-- [ ] Remover `app/components/_old` se não houver uso
-- [ ] Testes: testes do DS e verificação visual
-- [ ] Demo: modal operável por teclado
-- **Status:** pending
+- [x] `CardMembro.tsx`: avatar próprio com gradientes literais trocado pelo `<Avatar>` do DS, igual à tabela desktop
+- [x] `CardMembro.tsx`: discipulador e ministérios voltaram (o loader mandava, o card não desenhava); removido o teste que travava a ausência
+- [x] `<Modal>` do DS ganhou trava de foco (antes só o `Dialog` legado tinha)
+- [x] ACHADO: eram 8 overlays à mão, não 3 — migrados em `estoque._index.tsx` (3), `membros.$id.tsx` (2), `membros.novo.tsx` (1), `ministerios.$id.tsx` (2)
+- [x] ACHADO: Escape fechava duas camadas de diálogo empilhadas; `app/lib/modal-stack.ts` compartilhado por `<Modal>` e `<Dialog>`
+- [x] Guarda estrutural `modal-convention.test.ts` contra overlay novo
+- [x] `.empty-illustration` duplicada removida; `.main-area` com `margin-left` removida (vencia a utility por estar fora de `@layer`)
+- [x] `.filter-bar` usa `top: var(--topbar-h)`
+- [x] `lang`: `root.tsx` já era `pt-BR`; corrigido `app/AGENTS.md`
+- [x] ACHADO: `sidebarCollapsed` duplicado — barra recolhia e o conteúdo mantinha 240px de margem; estado subiu para o shell
+- [x] `app/components/_old`: já removido na Fase 2
+- [x] Testes: 8 de teclado do modal (jsdom), 1 guarda de overlay, 3 do shell (jsdom), 5 do card
+- [x] Verificação no CSS gerado pelo build: sem `.main-area` com `margin-left`, `.filter-bar` com `var(--topbar-h)`
+- [x] Demo: modal operável por teclado (Escape, Tab/Shift+Tab presos, foco volta a quem abriu)
+- **Status:** complete
 
 
 ### Phase 16: Cobertura restante da auditoria

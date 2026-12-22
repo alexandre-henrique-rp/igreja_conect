@@ -1,4 +1,5 @@
 import { Form, Link } from "react-router";
+import { Avatar, Chip } from "~/components/ds";
 import { cn } from "~/lib/cn";
 import { getMembroStatus } from "./TabelaMembros";
 
@@ -23,54 +24,6 @@ const TIPO_LABELS = {
   CONGREGADO: "Congregado",
   MEMBRO_ATIVO: "Membro Efetivo",
 } as const;
-
-function Avatar({
-  avatarUrl,
-  nome,
-}: {
-  avatarUrl?: string | null;
-  nome: string;
-}) {
-  const initials = nome
-    .split(" ")
-    .map((n) => n[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
-
-  if (avatarUrl) {
-    return (
-      <img
-        src={avatarUrl}
-        alt={nome}
-        className="h-10 w-10 rounded-full object-cover border border-surface-2 flex-shrink-0"
-      />
-    );
-  }
-
-  const colors = [
-    "from-accent to-accent",
-    "from-success to-teal-500",
-    "from-rose-400 to-pink-500",
-    "from-warning to-orange-500",
-    "from-accent to-accent",
-  ];
-  const hash = nome
-    .split("")
-    .reduce((acc, char) => acc + char.charCodeAt(0), 0);
-  const gradient = colors[hash % colors.length];
-
-  return (
-    <div
-      className={cn(
-        "h-10 w-10 rounded-full bg-gradient-to-br flex items-center justify-center text-white text-sm font-semibold border border-surface-2 flex-shrink-0",
-        gradient,
-      )}
-    >
-      {initials}
-    </div>
-  );
-}
 
 function BadgeStatus({ status }: { status: "Ativo" | "Pendente" | "Inativo" }) {
   const styles = {
@@ -114,7 +67,11 @@ export function CardMembro({ items, canEdit }: CardMembroProps) {
             className="border border-border rounded-lg bg-surface p-4 shadow-2xs space-y-3"
           >
             <div className="flex items-center gap-3">
-              <Avatar avatarUrl={m.avatarUrl} nome={m.nome} />
+              {/* Mesmo primitivo da tabela desktop. O avatar local usava
+                  gradientes de paleta literal (teal, rose, pink, orange),
+                  que não acompanham o dark mode, e o membro mudava de cor
+                  conforme a largura da tela. */}
+              <Avatar name={m.nome} src={m.avatarUrl ?? undefined} size={40} />
               <div className="min-w-0 flex-1">
                 <h3 className="text-base font-bold text-fg truncate">
                   <Link
@@ -155,6 +112,32 @@ export function CardMembro({ items, canEdit }: CardMembroProps) {
                   {formatDate(m.createdAt)}
                 </p>
               </div>
+              {/* Discipulador e ministérios: a tabela desktop sempre mostrou os
+                  dois e o loader os entrega, mas um redesenho tirou-os do card,
+                  então no celular sumia quem acompanha o membro. Sem dado, o
+                  bloco não aparece — nada de rótulo com "—". */}
+              {m.discipulador?.nome && (
+                <div className="col-span-2 pt-1">
+                  <p className="text-xs uppercase font-semibold text-subtle">
+                    Discipulador
+                  </p>
+                  <p className="font-semibold text-fg mt-0.5 truncate">
+                    {m.discipulador.nome}
+                  </p>
+                </div>
+              )}
+              {m.ministerios && m.ministerios.length > 0 && (
+                <div className="col-span-2 pt-1">
+                  <p className="text-xs uppercase font-semibold text-subtle">
+                    Ministérios
+                  </p>
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    {m.ministerios.map((ministerio) => (
+                      <Chip key={ministerio.nome}>{ministerio.nome}</Chip>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="flex gap-2 pt-2 border-t border-surface-2 justify-end">

@@ -23,6 +23,7 @@ Fonte única de toda UI. Componentes aqui substituem todos os visuais legados
 | **Formulários** | `Field`, `Input`, `Select`, `Textarea`, `Checkbox`, `Switch`, `RadioCard`, `RadioGroup`, `Segmented`, `Stepper`, `FormSection`, `FormFooter`, `FormGrid`, `FormLayout`, `SpanTwo` |
 | **Visualização** | `KpiCard`, `Badge`, `Chip`, `Avatar`, `AvatarStack`, `Icon`, `IconWrap`, `StatIcon`, `ProgressBar` |
 | **Estados** | `EmptyState`, `InfoBox`, `Tabs`, `Table` (TableWrap/Header/Body/Row/Head/Cell/Footer) |
+| **Diálogos** | `Modal`, `ModalBody`, `ModalFooter` — `role="dialog"`, Escape, trava de foco e pilha compartilhada com `components/Dialog.tsx` (só a camada de cima reage ao teclado). **Não monte overlay `fixed inset-0` à mão**: `modal-convention.test.ts` falha. |
 | **Navegação** | `Breadcrumb`, `BreadcrumbItem`, `BreadcrumbSeparator` |
 
 **Importação única:** `import { Button, Card, Field, ... } from "~/components/ds"`.

@@ -11,7 +11,7 @@ Diretório da aplicação RR7 (framework mode): entry points (`root.tsx`), confi
 - **Runtime:** `react-router` 7.16, `react`/`react-dom` v19, `tailwindcss/vite` v4.
 
 ## Mapa de Arquivos
-- [root.tsx](file:///home/kingdev/Documentos/igreja_conect/app/root.tsx) — `<html lang="en">`, `Layout`, `ErrorBoundary`, `<Outlet />`.
+- [root.tsx](file:///home/kingdev/Documentos/igreja_conect/app/root.tsx) — `<html lang="pt-BR">`, `Layout`, `ErrorBoundary`, `<Outlet />`.
 - [routes.ts](file:///home/kingdev/Documentos/igreja_conect/app/routes.ts) — `RouteConfig` declarativa (registra `/`, `/login`, `/logout`, `/convite/:token`, `/app/**`).
 - [app.css](file:///home/kingdev/Documentos/igreja_conect/app/app.css) — Entry CSS Tailwind v4.
 - [db/prisma.server.ts](file:///home/kingdev/Documentos/igreja_conect/app/db/prisma.server.ts) — Singleton Prisma (better-sqlite3) + `globalThis.__prisma` em dev.

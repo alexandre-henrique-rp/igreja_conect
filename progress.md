@@ -201,3 +201,10 @@ Respondidas durante a execução da suíte, serão aplicadas em seguida:
 - ACHADO: `DISCIPULADOR` nunca existiu no enum `Cargo` — escopo restrito de
   discipulador não existia na prática apesar dos comentários.
 - ACHADO: 3 testes com `type SessionUser` local cegaram o compilador.
+
+## Fase 15 — Frontend e CSS (concluída)
+- Barra lateral: estado de recolhido duplicado em `app.tsx` e `Sidebar.tsx`;
+  conteúdo mantinha 240px de margem com a barra em 64px.
+- 8 overlays à mão migrados para `<Modal>`; `<Modal>` ganhou trava de foco.
+- Pilha de diálogos compartilhada: Escape fechava duas camadas empilhadas.
+- Card mobile de membro: avatar do DS e discipulador/ministérios de volta.

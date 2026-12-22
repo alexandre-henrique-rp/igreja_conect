@@ -289,15 +289,16 @@ html[data-theme="dark"] {
   box-shadow: var(--shadow-rest);
 }
 
-/* Sidebar */
-@media (min-width: 1024px) {
-  .main-area {
-    margin-left: 15rem; /* w-60 */
-  }
-  body.sidebar-collapsed .main-area {
-    margin-left: 4rem; /* w-16 */
-  }
-}
+/* Sidebar: a margem do conteúdo é definida por utility em `app.tsx`
+   (`min-[781px]:ml-60` / `ml-16`), a partir do estado de recolhido que o shell
+   passa para a `<Sidebar>`.
+
+   Aqui havia `.main-area { margin-left: 15rem }` a partir de 1024px, com a
+   variante recolhida presa a `body.sidebar-collapsed` — classe que nada no
+   projeto define. Como esta folha não usa `@layer` e as utilities do Tailwind
+   v4 vivem em `@layer utilities`, a regra vencia a utility em qualquer
+   especificidade: acima de 1024px a margem ficava em 240px mesmo com a barra
+   recolhida. Removida (Fase 15). */
 
 /* Hide scrollbars nas navs */
 .sidebar-scroll::-webkit-scrollbar {
@@ -1697,16 +1698,6 @@ html[data-theme="dark"] {
   text-align: center;
 }
 
-.empty-illustration {
-  display: grid;
-  place-items: center;
-  width: 72px;
-  height: 72px;
-  color: var(--color-accent);
-  background: var(--color-accent-soft);
-  border-radius: 24px;
-}
-
 /* Cards */
 .card-link {
   margin-top: 0;
@@ -1878,7 +1869,9 @@ html[data-theme="dark"] {
 .filter-bar {
   position: sticky;
   z-index: 4;
-  top: 64px;
+  /* Gruda logo abaixo da topbar. Era `64px` fixo, que divergiria em silêncio
+     de `--topbar-h` no dia em que a topbar mudasse de altura. */
+  top: var(--topbar-h);
   display: flex;
   align-items: center;
   flex-wrap: nowrap;

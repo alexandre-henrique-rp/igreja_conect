@@ -45,6 +45,7 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "~/lib/cn";
+import { empilharDialogo, estaNoTopo } from "~/lib/modal-stack";
 
 /**
  * Props aceitas pelo `<Dialog>`.
@@ -81,11 +82,15 @@ function useFocusTrap(active: boolean, onEsc: () => void) {
   // Ref para o onEsc mais recente (evita stale closure).
   const onEscRef = useRef(onEsc);
   onEscRef.current = onEsc;
+  // Identidade na pilha compartilhada com o `<Modal>` do DS: com um diálogo
+  // aberto por cima, só o de cima reage ao teclado.
+  const pilhaId = useRef(Symbol("dialog")).current;
 
   useEffect(() => {
     if (!active) return;
     const container = containerRef.current;
     if (!container) return;
+    const desempilhar = empilharDialogo(pilhaId);
 
     // Coleta elementos focáveis.
     const focusableSelector = [
@@ -110,6 +115,7 @@ function useFocusTrap(active: boolean, onEsc: () => void) {
 
     // Handler de Tab/Shift+Tab + Esc.
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (!estaNoTopo(pilhaId)) return;
       if (e.key === "Escape") {
         e.preventDefault();
         onEscRef.current();
@@ -135,9 +141,10 @@ function useFocusTrap(active: boolean, onEsc: () => void) {
 
     document.addEventListener("keydown", handleKeyDown);
     return () => {
+      desempilhar();
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [active]);
+  }, [active, pilhaId]);
 
   return containerRef;
 }

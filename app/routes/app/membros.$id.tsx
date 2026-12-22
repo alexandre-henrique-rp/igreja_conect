@@ -36,7 +36,7 @@ import {
   useNavigation,
   useSearchParams,
 } from "react-router";
-import { Avatar, Badge, Button, EmptyState } from "~/components/ds";
+import { Avatar, Badge, Button, EmptyState, Modal, ModalBody, ModalFooter } from "~/components/ds";
 import { ErrorAlert } from "~/components/ErrorAlert";
 import { CardFidelidade } from "~/components/fidelidade/CardFidelidade";
 import { prisma } from "~/db/prisma.server";
@@ -840,169 +840,72 @@ export default function MembroDetail({
       )}
 
       {/* Modal de Confirmação - Tornar/Remover Discipulador */}
-      {showDiscipuladorModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div
-            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-            onClick={() => setShowDiscipuladorModal(false)}
-          />
-          <div className="relative bg-surface rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-accent-soft-2 flex items-center justify-center">
-                <svg
-                  className="h-5 w-5 text-accent"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                  strokeWidth="2"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"
-                  />
-                </svg>
-              </div>
-              <div>
-                <h3 className="text-lg font-bold text-fg">
-                  {membro.isDiscipulador
-                    ? "Remover Discipulador"
-                    : "Tornar Discipulador"}
-                </h3>
-                <p className="text-sm text-muted">
-                  {membro.isDiscipulador
-                    ? `${membro.nome} não aparecerá mais na lista de discipuladores.`
-                    : `${membro.nome} poderá receber discípulos vinculados a ele.`}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-col sm:flex-row gap-2">
-              <Form method="post" className="flex-1">
-                <input
-                  type="hidden"
-                  name="intent"
-                  value="toggle-discipulador"
-                />
-                <button
-                  type="submit"
-                  className="w-full h-10 rounded-lg bg-accent text-white font-medium text-sm hover:bg-accent-strong transition-colors flex items-center justify-center gap-2"
-                >
-                  {isTogglingDiscipulador
-                    ? "Confirmando…"
-                    : "Sim, tenho certeza"}
-                </button>
-              </Form>
-              <button
-                type="button"
-                onClick={() => setShowDiscipuladorModal(false)}
-                className="flex-1 h-10 rounded-lg bg-surface-2 text-fg font-medium text-sm hover:bg-border transition-colors"
-              >
-                Cancelar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <Modal
+        open={showDiscipuladorModal}
+        onClose={() => setShowDiscipuladorModal(false)}
+        title={membro.isDiscipulador ? "Remover discipulador" : "Tornar discipulador"}
+        description={
+          membro.isDiscipulador
+            ? `${membro.nome} não aparecerá mais na lista de discipuladores.`
+            : `${membro.nome} poderá receber discípulos vinculados a ele.`
+        }
+      >
+        <Form method="post">
+          <input type="hidden" name="intent" value="toggle-discipulador" />
+          <ModalFooter>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setShowDiscipuladorModal(false)}
+            >
+              Cancelar
+            </Button>
+            <Button type="submit" variant="primary" loading={isTogglingDiscipulador}>
+              {membro.isDiscipulador ? "Remover discipulador" : "Tornar discipulador"}
+            </Button>
+          </ModalFooter>
+        </Form>
+      </Modal>
 
       {/* Modal de Convite */}
-      {showConviteModal && conviteData && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div
-            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-            onClick={() => {
-              setShowConviteModal(false);
-              modalShownRef.current = false;
-            }}
-          />
-          <div className="relative bg-surface rounded-2xl shadow-2xl max-w-lg w-full p-6 space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-success-soft flex items-center justify-center">
-                <svg
-                  className="h-5 w-5 text-success"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                  strokeWidth="2"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M5 13l4 4L19 7"
-                  />
-                </svg>
+      <Modal
+        open={Boolean(showConviteModal && conviteData)}
+        onClose={() => {
+          setShowConviteModal(false);
+          modalShownRef.current = false;
+        }}
+        title="Convite gerado"
+        description={conviteData ? `Compartilhe com ${conviteData.membroNome}.` : undefined}
+      >
+        {conviteData && (
+          <>
+            <ModalBody className="space-y-3">
+              <p className="text-sm text-muted">
+                Copie o texto abaixo e envie via <strong>WhatsApp</strong> ou{" "}
+                <strong>Telegram</strong>:
+              </p>
+              <div className="bg-surface-2 border border-border-strong rounded-lg p-4 text-sm text-fg max-h-60 overflow-y-auto space-y-2">
+                {renderConvitePreview(conviteData.textoConvite)}
               </div>
-              <div>
-                <h3 className="text-lg font-bold text-fg">Convite gerado!</h3>
-                <p className="text-sm text-muted">
-                  Compartilhe com {conviteData.membroNome}
-                </p>
-              </div>
-            </div>
-
-            <p className="text-sm text-muted">
-              Copie o texto abaixo e envie via <strong>WhatsApp</strong> ou{" "}
-              <strong>Telegram</strong>:
-            </p>
-
-            <div className="bg-surface-2 border border-border-strong rounded-lg p-4 text-sm text-fg max-h-60 overflow-y-auto space-y-2">
-              {renderConvitePreview(conviteData.textoConvite)}
-            </div>
-
-            <div className="flex flex-col sm:flex-row gap-2">
-              <button
-                onClick={handleCopy}
-                className="flex-1 h-10 rounded-lg bg-accent text-white font-medium text-sm hover:bg-accent-strong transition-colors flex items-center justify-center gap-2"
-              >
-                {copied ? (
-                  <>
-                    <svg
-                      className="h-4 w-4"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                      strokeWidth="2"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        d="M5 13l4 4L19 7"
-                      />
-                    </svg>
-                    Copiado!
-                  </>
-                ) : (
-                  <>
-                    <svg
-                      className="h-4 w-4"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                      strokeWidth="2"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"
-                      />
-                    </svg>
-                    Copiar texto
-                  </>
-                )}
-              </button>
-              <button
+            </ModalBody>
+            <ModalFooter>
+              <Button
+                type="button"
+                variant="secondary"
                 onClick={() => {
                   setShowConviteModal(false);
                   modalShownRef.current = false;
                 }}
-                className="flex-1 h-10 rounded-lg bg-surface-2 text-fg font-medium text-sm hover:bg-border transition-colors"
               >
                 Fechar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+              </Button>
+              <Button type="button" variant="primary" onClick={handleCopy}>
+                {copied ? "Copiado!" : "Copiar texto"}
+              </Button>
+            </ModalFooter>
+          </>
+        )}
+      </Modal>
     </div>
   );
 }

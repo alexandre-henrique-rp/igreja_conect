@@ -21,6 +21,7 @@ import { EmailDuplicadoError } from "~/lib/errors";
 import { criarConvite } from "~/lib/convite.server";
 import { prisma } from "~/db/prisma.server";
 import { FormMembro } from "~/components/FormMembro";
+import { Button, Modal, ModalBody, ModalFooter } from "~/components/ds";
 
 export function meta(_args: Route.MetaArgs) {
   return [{ title: "Cadastrar novo membro · Igreja Conect" }];
@@ -184,50 +185,37 @@ export default function MembrosNovo({ actionData, loaderData }: Route.ComponentP
         fieldErrors={(actionData as { fieldErrors?: Record<string, string[]> } | undefined)?.fieldErrors}
       />
 
-      {/* Modal de Convite */}
-      {showModal && convite && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-fg/60 backdrop-blur-sm" onClick={handleClose} />
-          <div className="relative bg-surface rounded-2xl shadow-2xl max-w-lg w-full p-6 space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-success-soft flex items-center justify-center">
-                <svg className="h-5 w-5 text-success" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                </svg>
-              </div>
-              <div>
-                <h3 className="text-lg font-bold text-fg">Membro cadastrado!</h3>
-                <p className="text-sm text-muted">Compartilhe o convite com {convite.membroNome}</p>
-              </div>
-            </div>
-
-            <p className="text-sm text-muted">
-              Copie o texto abaixo e envie via <strong>WhatsApp</strong> ou <strong>Telegram</strong>:
-            </p>
-
-            <div className="relative">
+      {/* Modal de Convite. Era um overlay feito à mão, sem role="dialog",
+          sem Escape e sem trava de foco: Tab levava o foco para o formulário
+          por baixo. */}
+      <Modal
+        open={Boolean(showModal && convite)}
+        onClose={handleClose}
+        title="Membro cadastrado"
+        description={convite ? `Compartilhe o convite com ${convite.membroNome}.` : undefined}
+      >
+        {convite && (
+          <>
+            <ModalBody className="space-y-3">
+              <p className="text-sm text-muted">
+                Copie o texto abaixo e envie via <strong>WhatsApp</strong> ou{" "}
+                <strong>Telegram</strong>:
+              </p>
               <pre className="bg-surface-2 border border-border rounded-lg p-4 text-sm text-fg whitespace-pre-wrap font-mono max-h-60 overflow-y-auto">
                 {convite.textoConvite}
               </pre>
-            </div>
-
-            <div className="flex flex-col sm:flex-row gap-2">
-<button
-              onClick={handleCopy}
-              className="flex-1 inline-flex items-center justify-center gap-2 h-10 rounded-md bg-accent text-white font-medium text-sm hover:bg-accent-strong transition-colors"
-            >
-              {copied ? "Copiado!" : "Copiar texto"}
-            </button>
-            <button
-              onClick={handleClose}
-              className="flex-1 inline-flex items-center justify-center h-10 rounded-md bg-surface-2 text-fg font-medium text-sm hover:bg-surface-3 transition-colors"
-            >
-              Fechar
-            </button>
-            </div>
-          </div>
-        </div>
-      )}
+            </ModalBody>
+            <ModalFooter>
+              <Button type="button" variant="secondary" onClick={handleClose}>
+                Fechar
+              </Button>
+              <Button type="button" variant="primary" onClick={handleCopy}>
+                {copied ? "Copiado!" : "Copiar texto"}
+              </Button>
+            </ModalFooter>
+          </>
+        )}
+      </Modal>
     </div>
   );
 }

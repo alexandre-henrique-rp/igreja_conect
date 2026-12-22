@@ -64,16 +64,6 @@ describe("<CardMembro />", () => {
     expect(html).toContain("Visitante");
   });
 
-  it("não exibe discipulador nem ministérios no card mobile", () => {
-    // O redesenho do Design System (`9899972e`) reduziu o card a Tipo, Status e
-    // Data de Entrada (`CardMembro.tsx:136-160`). As props `discipulador` e
-    // `ministerios` continuam no tipo (`CardMembro.tsx:11-12`) mas não são
-    // renderizadas. Registrado como pendência de UI, não como falha de teste.
-    const html = renderCards(baseItems, true);
-    expect(html).not.toContain("Carlos Souza");
-    expect(html).not.toContain("Louvor");
-  });
-
   it("exibe Tipo, Status e Data de Entrada", () => {
     const html = renderCards(baseItems, true);
     expect(html).toContain("Tipo");
@@ -97,5 +87,49 @@ describe("<CardMembro />", () => {
     const html = renderCards(baseItems, true);
     expect(html).toContain("Detalhes");
     expect(html).toContain('href="/app/membros/m1"');
+  });
+
+  /**
+   * O card desenhava um avatar próprio com gradientes de paleta literal
+   * (`to-teal-500`, `from-rose-400`, `to-pink-500`, `to-orange-500`), proibidos
+   * fora dos primitivos: não acompanham o dark mode nem uma troca de tema.
+   * A tabela desktop já usava o `<Avatar>` do DS, então o mesmo membro
+   * aparecia com cores diferentes conforme a largura da tela.
+   */
+  it("não usa cor literal da paleta Tailwind", () => {
+    const html = renderCards(baseItems, true);
+    expect(html).not.toMatch(
+      /\b(?:from|to|via|bg|text|border)-(?:slate|gray|red|orange|amber|yellow|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/,
+    );
+  });
+
+  it("avatar sem foto usa o primitivo do DS, igual à tabela", () => {
+    const html = renderCards(baseItems, false);
+    // `bg-accent-soft text-accent-strong` é a assinatura do `<Avatar>` do DS.
+    expect(html).toContain("bg-accent-soft");
+    expect(html).toContain("text-accent-strong");
+    expect(html).toContain(">MS<");
+  });
+
+  /**
+   * O loader manda `discipulador` e `ministerios` e a tabela desktop mostra os
+   * dois, mas o card mobile parou de desenhá-los num redesenho. No celular
+   * sumia quem acompanha o membro e de que ministérios ele participa.
+   */
+  it("mostra o discipulador", () => {
+    const html = renderCards(baseItems, false);
+    expect(html).toContain("Carlos Souza");
+  });
+
+  it("mostra os ministérios", () => {
+    const html = renderCards(baseItems, false);
+    expect(html).toContain("Louvor");
+    expect(html).toContain("Mídia");
+  });
+
+  it("membro sem discipulador nem ministério não ganha rótulo vazio", () => {
+    const html = renderCards([baseItems[0]!], false);
+    expect(html).not.toContain("Discipulador");
+    expect(html).not.toContain("Ministérios");
   });
 });

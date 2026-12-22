@@ -28,7 +28,7 @@ import {
   gerarCultosRecorrentes,
 } from "~/lib/disponibilidades.server";
 import { gerarEscalasMes } from "~/lib/gerarEscalas.server";
-import { Button, Input, Select, Breadcrumb, BreadcrumbItem, BreadcrumbSeparator } from "~/components/ds";
+import { Button, Input, Select, Breadcrumb, BreadcrumbItem, BreadcrumbSeparator, Modal, ModalBody, ModalFooter } from "~/components/ds";
 import { ErrorAlert } from "~/components/ErrorAlert";
 import { ConflictError, NomeDuplicadoError } from "~/lib/errors";
 import { GerenciarFuncoes } from "~/components/GerenciarFuncoes";
@@ -1034,55 +1034,59 @@ export default function MinisterioEditar({ loaderData, actionData }: Route.Compo
       )}
 
       {/* ── Formulário de atividade (ensaio/extra) ── */}
-      {formAtividade && membroDisponibilidade && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setFormAtividade(null)}>
-          <div className="bg-surface rounded-xl shadow-lg p-5 w-full max-w-sm" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-sm font-bold text-fg mb-3">Nova Atividade</h3>
-            <fetcher.Form method="post" className="space-y-3">
+      <Modal
+        open={Boolean(formAtividade && membroDisponibilidade)}
+        onClose={() => setFormAtividade(null)}
+        title="Nova atividade"
+      >
+        {formAtividade && membroDisponibilidade && (
+          <fetcher.Form method="post">
+            <ModalBody className="space-y-3">
               <input type="hidden" name="intent" value="add-atividade" />
               <input type="hidden" name="data" value={formAtividade.data} />
               <input type="hidden" name="membroId" value={membroDisponibilidade.id} />
-              <div className="space-y-1">
-                <label className="block text-xs font-medium text-muted">Tipo</label>
-                <select
-                  name="tipo"
-                  defaultValue={formAtividade.tipo}
-                  className="w-full h-9 px-3 border border-border-strong rounded-md text-sm"
-                >
-                  <option value="ENSAIO">Ensaio</option>
-                  <option value="ATIVIDADE_EXTRA">Atividade Extra</option>
-                </select>
-              </div>
+              <Select
+                name="tipo"
+                label="Tipo"
+                defaultValue={formAtividade.tipo}
+                options={[
+                  { value: "ENSAIO", label: "Ensaio" },
+                  { value: "ATIVIDADE_EXTRA", label: "Atividade extra" },
+                ]}
+              />
               <Input name="horario" label="Horário" placeholder="19:30" defaultValue="19:30" />
               <Input name="descricao" label="Descrição (opcional)" placeholder="Ex: Ensaio extra para o culto de domingo" />
-              <div className="flex gap-2 justify-end">
-                <Button type="button" variant="secondary" size="sm" onClick={() => setFormAtividade(null)}>Cancelar</Button>
-                <Button type="submit" variant="primary" size="sm" loading={fetcher.state === "submitting"}>Adicionar</Button>
-              </div>
-            </fetcher.Form>
-          </div>
-        </div>
-      )}
+            </ModalBody>
+            <ModalFooter>
+              <Button type="button" variant="secondary" size="sm" onClick={() => setFormAtividade(null)}>Cancelar</Button>
+              <Button type="submit" variant="primary" size="sm" loading={fetcher.state === "submitting"}>Adicionar</Button>
+            </ModalFooter>
+          </fetcher.Form>
+        )}
+      </Modal>
 
       {/* ── Formulário de indisponibilidade ── */}
-      {formIndisponibilidade && membroDisponibilidade && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setFormIndisponibilidade(null)}>
-          <div className="bg-surface rounded-xl shadow-lg p-5 w-full max-w-sm" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-sm font-bold text-fg mb-3">Marcar Indisponibilidade</h3>
-            <fetcher.Form method="post" className="space-y-3">
+      <Modal
+        open={Boolean(formIndisponibilidade && membroDisponibilidade)}
+        onClose={() => setFormIndisponibilidade(null)}
+        title="Marcar indisponibilidade"
+      >
+        {formIndisponibilidade && membroDisponibilidade && (
+          <fetcher.Form method="post">
+            <ModalBody className="space-y-3">
               <input type="hidden" name="intent" value="add-indisponibilidade" />
               <input type="hidden" name="membroId" value={membroDisponibilidade.id} />
               <Input name="dataInicio" type="date" label="Data início" defaultValue={formIndisponibilidade} />
               <Input name="dataFim" type="date" label="Data fim" defaultValue={formIndisponibilidade} />
               <Input name="motivo" label="Motivo (opcional)" placeholder="Ex: Viagem, consulta médica..." />
-              <div className="flex gap-2 justify-end">
-                <Button type="button" variant="secondary" size="sm" onClick={() => setFormIndisponibilidade(null)}>Cancelar</Button>
-                <Button type="submit" variant="primary" size="sm" loading={fetcher.state === "submitting"}>Marcar</Button>
-              </div>
-            </fetcher.Form>
-          </div>
-        </div>
-      )}
+            </ModalBody>
+            <ModalFooter>
+              <Button type="button" variant="secondary" size="sm" onClick={() => setFormIndisponibilidade(null)}>Cancelar</Button>
+              <Button type="submit" variant="primary" size="sm" loading={fetcher.state === "submitting"}>Marcar</Button>
+            </ModalFooter>
+          </fetcher.Form>
+        )}
+      </Modal>
     </div>
   );
 }

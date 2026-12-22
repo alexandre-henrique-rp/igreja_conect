@@ -14,7 +14,6 @@
  *   <Sidebar user={loaderData.user} alertasNaoLidos={3} />
  */
 import { Form, Link, useLocation } from "react-router";
-import { useState } from "react";
 import type { SessionUser } from "~/lib/session.types";
 import { Can } from "./Can";
 import { Icon } from "~/components/ds";
@@ -23,6 +22,16 @@ import { cn } from "~/lib/cn";
 export type SidebarProps = {
   user: SessionUser;
   alertasNaoLidos?: number;
+  /**
+   * Estado de recolhido, **controlado pelo shell** (`app.tsx`).
+   *
+   * Antes a barra guardava o próprio estado e o shell guardava outro, que nunca
+   * era atualizado: o botão encolhia a barra de 240px para 64px e o conteúdo
+   * continuava com 240px de margem, deixando uma faixa vazia de 176px. Quem
+   * desenha a margem é o shell, então o estado mora lá.
+   */
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
 };
 
 type NavGroup = {
@@ -330,10 +339,14 @@ export function NavigationContent({
   );
 }
 
-export function Sidebar({ user, alertasNaoLidos = 0 }: SidebarProps) {
+export function Sidebar({
+  user,
+  alertasNaoLidos = 0,
+  collapsed = false,
+  onToggleCollapsed,
+}: SidebarProps) {
   const location = useLocation();
   const currentPath = location.pathname;
-  const [collapsed, setCollapsed] = useState(false);
 
   return (
     <aside
@@ -361,9 +374,10 @@ export function Sidebar({ user, alertasNaoLidos = 0 }: SidebarProps) {
 
       <button
         type="button"
-        aria-label="Recolher menu"
-        title="Recolher menu"
-        onClick={() => setCollapsed((c) => !c)}
+        aria-label={collapsed ? "Expandir menu" : "Recolher menu"}
+        title={collapsed ? "Expandir menu" : "Recolher menu"}
+        aria-expanded={!collapsed}
+        onClick={onToggleCollapsed}
         className={cn(
           "absolute top-3 -right-3 z-10 h-6 w-6 grid place-items-center",
           "rounded-full border border-border bg-surface text-muted hover:text-fg",

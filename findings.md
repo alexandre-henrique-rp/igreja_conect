@@ -1257,3 +1257,80 @@ efeito. Todos passaram a importar `SessionUser`.
 A lição é sobre o valor do campo obrigatório: ele só protege onde o tipo é de
 fato o tipo. Um alias local idêntico é um buraco silencioso no contrato, e não
 havia nada que o sinalizasse antes de a divergência existir.
+
+---
+
+# Fase 15 — Frontend e CSS
+
+## A barra lateral recolhia e o conteúdo não acompanhava
+
+`Sidebar.tsx` e `app.tsx` tinham **cada um** o seu `useState` de recolhido. O
+botão só mexia no da barra; o `setSidebarCollapsed` do shell nunca era chamado.
+A barra encolhia de 240px para 64px e o conteúdo continuava com 240px de margem,
+deixando uma faixa vazia de 176px.
+
+Havia uma segunda camada do mesmo defeito em `app.css`: `.main-area {
+margin-left: 15rem }` a partir de 1024px, com a variante recolhida presa a
+`body.sidebar-collapsed` — classe que nada no projeto define. Como a folha não
+usa `@layer` e as utilities do Tailwind v4 vivem em `@layer utilities`, essa
+regra **vencia** a utility `ml-16` em qualquer especificidade. Mesmo com o
+estado ligado, acima de 1024px a margem ficaria presa em 240px.
+
+Estado subiu para o shell (a `<Sidebar>` virou controlada) e a regra CSS morta
+saiu. O botão ganhou `aria-expanded` e rótulo que troca entre "Recolher menu" e
+"Expandir menu". Conferido no CSS gerado pelo build: nenhuma `.main-area` com
+`margin-left`.
+
+## Oito diálogos sem `role="dialog"`, sem Escape e sem trava de foco
+
+O plano listava três overlays feitos à mão; a busca por `fixed inset-0` achou
+oito, em `estoque._index.tsx` (3), `membros.$id.tsx` (2), `membros.novo.tsx`
+(1) e `ministerios.$id.tsx` (2). Nenhum anunciava o diálogo ao leitor de tela,
+nenhum fechava com Escape, e Tab levava o foco para a página por baixo.
+
+O `<Modal>` do DS também **não prendia o foco**, embora o `Dialog.tsx` legado
+prendesse. Os testes dele usavam `renderToString`, onde `useEffect` não roda, e
+por isso só provavam a marcação. `modal-teclado.test.tsx` monta o modal em
+jsdom e exercita o teclado de verdade.
+
+## Escape fechava duas camadas de uma vez
+
+Em `ministerios.$id.tsx` os formulários de atividade e de indisponibilidade
+abrem **por cima** do `ModalDisponibilidade` (que usa o `Dialog` legado). Os
+dois escutam `keydown` no `document`, e o de baixo, registrado primeiro, rodava
+primeiro: um Escape fechava o formulário e o calendário juntos. Com a trava de
+foco nova, a camada de baixo poderia ainda puxar o foco de volta para si.
+
+`app/lib/modal-stack.ts` é uma pilha compartilhada pelos dois componentes; só o
+topo reage ao teclado. Estado de módulo é seguro porque só é tocado dentro de
+`useEffect`, que não roda no servidor.
+
+## Guarda estrutural contra overlay novo
+
+`modal-convention.test.ts` lê o fonte de `routes/` e `components/` e falha se
+aparecer `fixed inset-0` fora do DS, do `Dialog.tsx` e do drawer mobile. O
+defeito é "alguém reescreveu o modal em vez de usar o primitivo", e isso só se
+pega olhando o fonte.
+
+## Card mobile de membro
+
+- Avatar próprio com gradientes de paleta literal (`to-teal-500`,
+  `from-rose-400`, `to-pink-500`, `to-orange-500`), que não acompanham o dark
+  mode. A tabela desktop já usava o `<Avatar>` do DS, então o mesmo membro
+  mudava de cor conforme a largura da tela. Trocado pelo primitivo.
+- Discipulador e ministérios voltaram. O loader manda os dois e a tabela
+  mostra, mas um redesenho tirou-os do card. O teste da Fase 2 que **travava a
+  ausência** ("não exibe discipulador nem ministérios") foi removido — tinha
+  sido escrito para registrar o estado, não para defendê-lo.
+
+## Itens do plano que já estavam resolvidos
+
+- `<html lang>` já era `pt-BR` em `root.tsx`; só `app/AGENTS.md` dizia `"en"`.
+- `app/components/_old/` já tinha sido removido na Fase 2.
+
+## Fora de escopo, registrado
+
+`GerenciarFuncoes.tsx` usa `style={{ backgroundColor: f.cor ?? "#3B82F6" }}`.
+A cor é escolhida pelo usuário para cada função, então é dado, não estilo. O
+fallback em hex não troca com o tema, mas virar `var(--color-accent)` quebraria
+a concatenação de opacidade (`+ "15"`) que o componente faz.
