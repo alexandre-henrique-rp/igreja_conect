@@ -24,6 +24,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await prismaTest.escalaVoluntario.deleteMany();
   await prismaTest.escala.deleteMany();
+  await prismaTest.indisponibilidadeMembro.deleteMany();
   await prismaTest.atividadeMinisterio.deleteMany();
   await prismaTest.ministerioMembro.deleteMany();
   await prismaTest.funcaoMinisterio.deleteMany();
@@ -254,5 +255,66 @@ describe("escalas.novo — action", () => {
 
     expect(response.init?.status).toBe(422);
     expect(response.data?.errors?.ministerioId).toBeDefined();
+  });
+
+  // #9 (Fase 22): escala e voluntários eram gravados em passos separados e o
+  // JSON de voluntários não era validado. Uma falha no meio deixava escala
+  // pela metade, e JSON quebrado virava "sem voluntários" em silêncio.
+  describe("criação atômica e voluntários validados (#9)", () => {
+    async function cenario() {
+      const user = await makeAuthUser("ADMIN");
+      const min = await prismaTest.ministerio.create({ data: { nome: "Recepção", status: "ATIVO" } });
+      const m = await prismaTest.membro.create({ data: { nome: "Voluntario", tipo: "MEMBRO_ATIVO" } });
+      return { context: getMockContext(user), min, m };
+    }
+    const base = (ministerioId: string, voluntarios: string) => ({
+      ministerioId,
+      culto: "Domingo",
+      data: "2026-08-16",
+      voluntarios,
+    });
+
+    it("JSON de voluntários quebrado: 422 e nenhuma escala", async () => {
+      const { context, min } = await cenario();
+      const response: any = await action({ request: makePostRequest(base(min.id, "[{")), params: {}, context } as any);
+      expect(response.init?.status).toBe(422);
+      expect(response.data?.errors?.voluntarios).toBeDefined();
+      expect(await prismaTest.escala.count()).toBe(0);
+    });
+
+    it("mesmo voluntário duas vezes: 422 e nenhuma escala", async () => {
+      const { context, min, m } = await cenario();
+      const vs = JSON.stringify([
+        { membroId: m.id, funcao: "Porta" },
+        { membroId: m.id, funcao: "Porta" },
+      ]);
+      const response: any = await action({ request: makePostRequest(base(min.id, vs)), params: {}, context } as any);
+      expect(response.init?.status).toBe(422);
+      expect(await prismaTest.escala.count()).toBe(0);
+    });
+
+    it("voluntário indisponível na data: 422 e nenhuma escala", async () => {
+      const { context, min, m } = await cenario();
+      await prismaTest.indisponibilidadeMembro.create({
+        data: {
+          ministerioId: min.id,
+          membroId: m.id,
+          dataInicio: new Date("2026-08-16T00:00:00.000Z"),
+          dataFim: new Date("2026-08-16T23:59:59.999Z"),
+        },
+      });
+      const vs = JSON.stringify([{ membroId: m.id, funcao: "Porta" }]);
+      const response: any = await action({ request: makePostRequest(base(min.id, vs)), params: {}, context } as any);
+      expect(response.init?.status).toBe(422);
+      expect(await prismaTest.escala.count()).toBe(0);
+    });
+
+    it("voluntário inexistente: 422 e nenhuma escala", async () => {
+      const { context, min } = await cenario();
+      const vs = JSON.stringify([{ membroId: "00000000-0000-4000-8000-000000000000", funcao: "Porta" }]);
+      const response: any = await action({ request: makePostRequest(base(min.id, vs)), params: {}, context } as any);
+      expect(response.init?.status).toBe(422);
+      expect(await prismaTest.escala.count()).toBe(0);
+    });
   });
 });

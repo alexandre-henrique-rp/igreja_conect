@@ -62,6 +62,8 @@ export type CriarEscalaInput = {
   status?: string;
   cultoId?: string;
   eventoId?: string;
+  /** Gravados junto com a escala, na mesma operação (#9). */
+  voluntarios?: AdicionarVoluntarioInput[];
 };
 
 /** Input para editar escala (parcial). `null` limpa o campo opcional. */
@@ -98,6 +100,23 @@ function assertPodeLer(user: SessionUser): void {
  * Cultos/Escalas, mas o gate só aceitava ADMIN, PASTOR e LIDER_MINISTERIO.
  * Montar escala é trabalho de secretaria.
  */
+/**
+ * Status sem volta: escala realizada ou cancelada não muda de status nem de
+ * equipe (#10). Antes só REALIZADA era protegida e uma CANCELADA voltava a
+ * PENDENTE.
+ */
+export const STATUS_TERMINAIS = ["REALIZADA", "CANCELADA"] as const;
+
+function ehTerminal(status: string): boolean {
+  return (STATUS_TERMINAIS as readonly string[]).includes(status);
+}
+
+function assertNaoTerminal(status: string): void {
+  if (ehTerminal(status)) {
+    throw new BusinessRuleError("Escala realizada ou cancelada não pode ser alterada.");
+  }
+}
+
 export const CARGO_ESCRITA = ["ADMIN", "PASTOR", "SECRETARIO", "LIDER_MINISTERIO"] as const;
 
 /**
@@ -298,11 +317,16 @@ export async function criarEscala(input: CriarEscalaInput, user: SessionUser): P
 
   await assertPodeGerenciarMinisterio(input.ministerioId, user);
 
+  const dataEscala = new Date(input.data);
+  const voluntarios = input.voluntarios ?? [];
+  await validarVoluntariosNovos(input.ministerioId, dataEscala, voluntarios);
+
+  // Escala e voluntários num único INSERT aninhado: ou grava tudo, ou nada.
   const raw = await prisma.escala.create({
     data: {
       ministerioId: input.ministerioId,
       titulo: input.titulo,
-      data: new Date(input.data),
+      data: dataEscala,
       observacao: input.observacao ?? null,
       local: input.local ?? null,
       horaInicio: input.horaInicio ?? null,
@@ -311,11 +335,56 @@ export async function criarEscala(input: CriarEscalaInput, user: SessionUser): P
       createdById: user.id,
       cultoId: input.cultoId ?? null,
       eventoId: input.eventoId ?? null,
+      voluntarios: {
+        create: voluntarios.map((v) => ({
+          membroId: v.membroId,
+          funcao: v.funcao,
+          status: "CONFIRMADO",
+          observacao: v.observacao ?? null,
+        })),
+      },
     },
     select: escalaComVoluntariosSelect,
   });
 
   return formatEscala(raw);
+}
+
+/**
+ * Valida os voluntários de uma escala nova antes de gravar: sem pessoa
+ * repetida, todo membro existe e ninguém marcou indisponibilidade no dia.
+ *
+ * @throws {BusinessRuleError} 422 na primeira regra violada.
+ */
+async function validarVoluntariosNovos(
+  ministerioId: string,
+  data: Date,
+  voluntarios: AdicionarVoluntarioInput[],
+): Promise<void> {
+  if (voluntarios.length === 0) return;
+
+  const ids = voluntarios.map((v) => v.membroId);
+  if (new Set(ids).size !== ids.length) {
+    throw new BusinessRuleError("O mesmo voluntário aparece mais de uma vez na escala.");
+  }
+
+  const existentes = await prisma.membro.count({ where: { id: { in: ids } } });
+  if (existentes !== ids.length) {
+    throw new BusinessRuleError("Um dos voluntários não foi encontrado.");
+  }
+
+  const indisponivel = await prisma.indisponibilidadeMembro.findFirst({
+    where: {
+      ministerioId,
+      membroId: { in: ids },
+      dataInicio: { lte: data },
+      dataFim: { gte: data },
+    },
+    select: { membro: { select: { nome: true } } },
+  });
+  if (indisponivel) {
+    throw new BusinessRuleError(`${indisponivel.membro.nome} marcou indisponibilidade para esta data.`);
+  }
 }
 
 /**
@@ -351,8 +420,8 @@ export async function editarEscala(
   }
   await assertPodeGerenciarMinisterio(atual.ministerioId, user);
 
-  if (atual.status === "REALIZADA" && input.status && input.status !== "REALIZADA") {
-    throw new BusinessRuleError("Escalas realizadas não podem ter o status alterado.");
+  if (ehTerminal(atual.status) && input.status !== undefined && input.status !== atual.status) {
+    throw new BusinessRuleError("Escalas realizadas ou canceladas não podem ter o status alterado.");
   }
   if (input.cultoId) {
     const culto = await prisma.culto.findUnique({ where: { id: input.cultoId }, select: { id: true } });
@@ -361,7 +430,8 @@ export async function editarEscala(
     }
   }
 
-  const data: Record<string, unknown> = {};
+  // Editada à mão: a regeração do mês passa a preservá-la (#1).
+  const data: Record<string, unknown> = { editadaManualmente: true };
   if (input.titulo !== undefined) data.titulo = input.titulo;
   if (input.data !== undefined) data.data = new Date(input.data);
   if (input.observacao !== undefined) data.observacao = input.observacao;
@@ -397,28 +467,48 @@ export async function adicionarVoluntario(
 
   const escala = await prisma.escala.findUnique({
     where: { id: escalaId },
-    select: { id: true, ministerioId: true },
+    select: { id: true, ministerioId: true, status: true, data: true },
   });
   if (!escala) {
     throw new NotFoundError("Escala não encontrada.");
   }
 
   await assertPodeGerenciarMinisterio(escala.ministerioId, user);
+  assertNaoTerminal(escala.status);
 
   const membro = await prisma.membro.findUnique({ where: { id: input.membroId }, select: { id: true } });
   if (!membro) {
     throw new NotFoundError("Membro não encontrado.");
   }
 
-  await prisma.escalaVoluntario.create({
-    data: {
-      escalaId,
+  // #7: quem marcou indisponibilidade no dia não entra. Voluntário de fora do
+  // ministério é permitido de propósito: a tela de nova escala oferece "buscar
+  // voluntários de fora do Ministério".
+  const indisponivel = await prisma.indisponibilidadeMembro.findFirst({
+    where: {
       membroId: input.membroId,
-      funcao: input.funcao,
-      status: "CONFIRMADO",
-      observacao: input.observacao ?? null,
+      ministerioId: escala.ministerioId,
+      dataInicio: { lte: escala.data },
+      dataFim: { gte: escala.data },
     },
+    select: { id: true },
   });
+  if (indisponivel) {
+    throw new BusinessRuleError("O membro marcou indisponibilidade para esta data.");
+  }
+
+  await prisma.$transaction([
+    prisma.escalaVoluntario.create({
+      data: {
+        escalaId,
+        membroId: input.membroId,
+        funcao: input.funcao,
+        status: "CONFIRMADO",
+        observacao: input.observacao ?? null,
+      },
+    }),
+    prisma.escala.update({ where: { id: escalaId }, data: { editadaManualmente: true } }),
+  ]);
 
   return buscarEscala(escalaId, user);
 }
@@ -442,7 +532,8 @@ export async function removerVoluntario(id: string, user: SessionUser): Promise<
     where: { id },
     select: {
       id: true,
-      escala: { select: { ministerioId: true } },
+      escalaId: true,
+      escala: { select: { ministerioId: true, status: true } },
     },
   });
   if (!vinculo) {
@@ -450,8 +541,12 @@ export async function removerVoluntario(id: string, user: SessionUser): Promise<
   }
 
   await assertPodeGerenciarMinisterio(vinculo.escala.ministerioId, user);
+  assertNaoTerminal(vinculo.escala.status);
 
-  await prisma.escalaVoluntario.delete({ where: { id } });
+  await prisma.$transaction([
+    prisma.escalaVoluntario.delete({ where: { id } }),
+    prisma.escala.update({ where: { id: vinculo.escalaId }, data: { editadaManualmente: true } }),
+  ]);
 }
 
 /**
@@ -485,13 +580,13 @@ export async function atualizarStatus(
 
   await assertPodeGerenciarMinisterio(escala.ministerioId, user);
 
-  if (escala.status === "REALIZADA" && status !== "REALIZADA") {
-    throw new BusinessRuleError("Escalas realizadas não podem ter o status alterado.");
+  if (ehTerminal(escala.status) && status !== escala.status) {
+    throw new BusinessRuleError("Escalas realizadas ou canceladas não podem ter o status alterado.");
   }
 
   await prisma.escala.update({
     where: { id },
-    data: { status },
+    data: { status, editadaManualmente: true },
   });
 
   return buscarEscala(id, user);

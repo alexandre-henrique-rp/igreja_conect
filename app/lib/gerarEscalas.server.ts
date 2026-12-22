@@ -1,4 +1,4 @@
-import { intervaloDoMes } from "./date";
+import { intervaloDoMes, todayInSaoPaulo, toUtcDayStart } from "./date";
 import { prisma } from "~/db/prisma.server";
 import { assertCanManageMinisterios, assertCanOperarMinisterio } from "./rbac.server";
 import { NotFoundError } from "./errors";
@@ -11,6 +11,42 @@ type ResumoGeracao = {
   escalasCriadas: number;
   erro?: string;
 };
+
+function tituloDaAtividade(tipo: string, ministerioNome: string): string {
+  return `${tipo === "CULTO" ? "Culto" : "Ensaio"} — ${ministerioNome}`;
+}
+
+/**
+ * Atividades que ainda não têm escala automática mantida.
+ *
+ * Cada escala mantida ocupa uma atividade do mesmo dia: primeiro a de mesmo
+ * título, depois qualquer outra do dia (o título pode ter sido editado). Assim
+ * regerar não cria uma segunda escala para o culto que já tem uma.
+ */
+function atividadesLivres<A extends { data: Date; tipo: string }>(
+  atividades: A[],
+  mantidas: Array<{ data: Date; titulo: string }>,
+  ministerioNome: string,
+): A[] {
+  const sobra = new Map<string, string[]>();
+  for (const e of mantidas) {
+    const k = e.data.toISOString();
+    sobra.set(k, [...(sobra.get(k) ?? []), e.titulo]);
+  }
+  const pendentes: A[] = [];
+  for (const a of atividades) {
+    const titulos = sobra.get(a.data.toISOString()) ?? [];
+    const i = titulos.indexOf(tituloDaAtividade(a.tipo, ministerioNome));
+    if (i >= 0) titulos.splice(i, 1);
+    else pendentes.push(a);
+  }
+  return pendentes.filter((a) => {
+    const titulos = sobra.get(a.data.toISOString()) ?? [];
+    if (titulos.length === 0) return true;
+    titulos.pop();
+    return false;
+  });
+}
 
 export async function gerarEscalasMes(
   ministerioId: string,
@@ -60,23 +96,32 @@ export async function gerarEscalasMes(
     return { escalasCriadas: 0 };
   }
 
-  const escalasAutoExistentes = await prisma.escala.findMany({
+  // Só data de calendário: hoje em São Paulo, à meia-noite UTC (convenção das
+  // colunas de escala). Escala de hoje ou do passado nunca é substituída e
+  // atividade passada não ganha escala nova.
+  const hoje = toUtcDayStart(todayInSaoPaulo());
+
+  const escalasAutoDoMes = await prisma.escala.findMany({
     where: {
       ministerioId,
       geradaAutomaticamente: true,
       data: { gte: inicio, lte: fim },
     },
-    select: { id: true },
+    select: { id: true, data: true, titulo: true, status: true, editadaManualmente: true },
   });
 
-  if (escalasAutoExistentes.length > 0) {
-    await prisma.escalaVoluntario.deleteMany({
-      where: { escalaId: { in: escalasAutoExistentes.map((e) => e.id) } },
-    });
-    await prisma.escala.deleteMany({
-      where: { id: { in: escalasAutoExistentes.map((e) => e.id) } },
-    });
-  }
+  // Regra da decisão 4: só a escala futura, PENDENTE e nunca editada é
+  // substituída. As demais ficam e ocupam o lugar da atividade.
+  const substituiveis = escalasAutoDoMes.filter(
+    (e) => e.data > hoje && e.status === "PENDENTE" && !e.editadaManualmente,
+  );
+  const mantidas = escalasAutoDoMes.filter((e) => !substituiveis.includes(e));
+
+  const atividadesSemEscala = atividadesLivres(
+    atividades.filter((a) => a.data >= hoje),
+    mantidas,
+    ministerio.nome,
+  );
 
   const indisponibilidades = await prisma.indisponibilidadeMembro.findMany({
     where: {
@@ -100,60 +145,63 @@ export async function gerarEscalasMes(
 
   const ultimosSorteados = new Map<string, string>();
 
-  let escalasCriadas = 0;
-
-  for (const atividade of atividades) {
-    const voluntariosCriados: Array<{
-      membroId: string;
-      funcao: string;
-      funcaoId: string;
-    }> = [];
+  const novas = atividadesSemEscala.map((atividade) => {
+    const voluntarios: Array<{ membroId: string; funcao: string; funcaoId: string }> = [];
+    const jaEscalados = new Set<string>();
 
     for (const funcao of funcoes) {
-      const candidatos = membros.filter(
+      // Uma pessoa por culto; quem tem função cadastrada só entra nela.
+      const aptos = membros.filter(
         (m) =>
-          membroDisponivel(m.membro.id, atividade.data) &&
-          m.membro.id !== ultimosSorteados.get(funcao.id),
+          !jaEscalados.has(m.membro.id) &&
+          (m.funcaoId === null || m.funcaoId === funcao.id) &&
+          membroDisponivel(m.membro.id, atividade.data),
       );
+      const semRepetirUltimo = aptos.filter((m) => m.membro.id !== ultimosSorteados.get(funcao.id));
+      const pool = semRepetirUltimo.length > 0 ? semRepetirUltimo : aptos;
 
-      const pool = candidatos.length > 0 ? candidatos : membros.filter(
-        (m) => membroDisponivel(m.membro.id, atividade.data),
-      );
-
+      // Sem ninguém apto a função fica vaga, para o líder completar à mão.
       if (pool.length === 0) continue;
 
-      const sorteado = pool[Math.floor(Math.random() * pool.length)];
-      voluntariosCriados.push({
-        membroId: sorteado.membro.id,
-        funcao: funcao.nome,
-        funcaoId: funcao.id,
-      });
+      const sorteado = pool[Math.floor(Math.random() * pool.length)]!;
+      voluntarios.push({ membroId: sorteado.membro.id, funcao: funcao.nome, funcaoId: funcao.id });
+      jaEscalados.add(sorteado.membro.id);
       ultimosSorteados.set(funcao.id, sorteado.membro.id);
     }
 
-    const titulo = `${atividade.tipo === "CULTO" ? "Culto" : "Ensaio"} — ${ministerio.nome}`;
+    return { atividade, voluntarios };
+  });
 
-    const escala = await prisma.escala.create({
-      data: {
-        ministerioId,
-        titulo,
-        data: atividade.data,
-        status: "PENDENTE",
-        geradaAutomaticamente: true,
-        createdById: user.id,
-        voluntarios: {
-          create: voluntariosCriados.map((v) => ({
-            membroId: v.membroId,
-            funcao: v.funcao,
-            funcaoId: v.funcaoId,
-            status: "CONFIRMADO",
-          })),
+  // Apagar e recriar juntos: uma falha no meio não deixa o mês sem escalas.
+  await prisma.$transaction(async (tx) => {
+    if (substituiveis.length > 0) {
+      const ids = substituiveis.map((e) => e.id);
+      await tx.escalaVoluntario.deleteMany({ where: { escalaId: { in: ids } } });
+      await tx.escala.deleteMany({ where: { id: { in: ids } } });
+    }
+    for (const { atividade, voluntarios } of novas) {
+      await tx.escala.create({
+        data: {
+          ministerioId,
+          titulo: tituloDaAtividade(atividade.tipo, ministerio.nome),
+          data: atividade.data,
+          status: "PENDENTE",
+          geradaAutomaticamente: true,
+          createdById: user.id,
+          voluntarios: {
+            create: voluntarios.map((v) => ({
+              membroId: v.membroId,
+              funcao: v.funcao,
+              funcaoId: v.funcaoId,
+              status: "CONFIRMADO",
+            })),
+          },
         },
-      },
-    });
+      });
+    }
+  });
 
-    escalasCriadas++;
-  }
+  const escalasCriadas = novas.length;
 
   await logAction({
     membroId: user.id,

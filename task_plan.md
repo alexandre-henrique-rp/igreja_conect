@@ -4,10 +4,10 @@
 Corrigir os bugs da auditoria do Igreja Conect (RR7 + Prisma + SQLite), em ordem de severidade e depois os itens de frontend/CSS, com cada fase entregando um incremento funcional e testável, escrevendo o teste que falha antes da correção (TDD).
 
 ## Next Step
-Fase 22: regras de escalas com as decisões do usuário — regerar só futuras PENDENTES nunca editadas (migração do marcador), LIDER gerencia onde `lider = true`, e o restante da auditoria de escalas.
+Fase 23: headers de segurança (CSP com nonce), atualização de react-router/zod/sharp e `err.message` cru nas ações de estoque e lançamentos.
 
 ## Current Phase
-Phase 22
+Phase 23
 
 ## Phases
 
@@ -324,10 +324,15 @@ Phase 22
 - **Status:** complete
 
 ### Phase 22: Regras de escalas
-- [ ] LIDER escreve só onde lidera (#4, #8, #12); regeração preserva o que não deve ser apagado (#1) — **depende de decisão**
-- [ ] Geração em transação (#5); sorteio sem repetir membro e respeitando função (#6)
-- [ ] `adicionarVoluntario` valida ministério, indisponibilidade e status (#7); CANCELADA terminal (#10); criação atômica (#9); erros tratados (#13, #14)
-- **Status:** in_progress
+- [x] LIDER escreve só onde lidera (#4, #8, #12, #13) — commit `55850268`
+- [x] Regeração substitui só escala futura, PENDENTE e nunca editada (#1): coluna `editadaManualmente` (migração `20261222180000`), marcada por editar, status, adicionar e remover voluntário
+- [x] Geração em transação (#5); sorteio sem repetir pessoa no culto e respeitando `MinisterioMembro.funcaoId` (#6)
+- [x] `adicionarVoluntario` recusa indisponível e escala terminal; `removerVoluntario` também (#7). Voluntário de fora do ministério continua aceito: a tela de nova escala oferece essa busca
+- [x] CANCELADA terminal (#10); seletor de status desabilitado para escala terminal
+- [x] Criação atômica com voluntários validados por zod, sem repetição, existentes e disponíveis (#9); a tela passou a mostrar os erros da action
+- [x] Action da lista: status por `z.enum`, 404/422 em vez de 500 (#14)
+- [x] Extra: mês corrente de `ministerios.$id.tsx` em São Paulo (loader e geração); teto da guarda de datas 16 → 15
+- **Status:** complete
 
 ### Phase 23: Headers, dependências e erros
 - [ ] X1: CSP com nonce, `frame-ancestors`, nosniff, Referrer-Policy, Permissions-Policy, HSTS em produção

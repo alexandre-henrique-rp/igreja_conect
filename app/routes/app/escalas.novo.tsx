@@ -3,16 +3,35 @@
  * Regra de negócio integrada com Cultos, Eventos e dados do Ministério.
  */
 import { useState, useRef, useEffect } from "react";
-import { Form, Link, useNavigation, redirect, data } from "react-router";
+import { Form, Link, useActionData, useNavigation, redirect, data } from "react-router";
 import type { Route } from "./+types/escalas.novo";
 import { userContext } from "~/lib/user-context";
-import { criarEscala, adicionarVoluntario, podeEscreverEscalas } from "~/lib/escalas.server";
+import { criarEscala, podeEscreverEscalas } from "~/lib/escalas.server";
+import { BusinessRuleError, NotFoundError } from "~/lib/errors";
 import type { CriarEscalaInput } from "~/lib/escalas.server";
 import { prisma } from "~/db/prisma.server";
 import { z } from "zod";
-import { Button, Input, Select, Breadcrumb, BreadcrumbItem, BreadcrumbSeparator } from "~/components/ds";
+import { Button, Input, Select, Breadcrumb, BreadcrumbItem, BreadcrumbSeparator, InfoBox } from "~/components/ds";
 
-/** Cargos autorizados a gerenciar escalas. */
+/**
+ * Lista de voluntários enviada pelo formulário (campo oculto em JSON).
+ * Antes, JSON quebrado virava "sem voluntários" em silêncio (#9).
+ */
+const voluntariosSchema = z.array(
+  z.object({
+    membroId: z.string().min(1),
+    funcao: z.string().trim().min(1).max(80),
+  }),
+).max(100);
+
+function lerVoluntarios(bruto: string | undefined): z.infer<typeof voluntariosSchema> | null {
+  try {
+    const r = voluntariosSchema.safeParse(JSON.parse(bruto || "[]"));
+    return r.success ? r.data : null;
+  } catch {
+    return null;
+  }
+}
 
 const escalaSchema = z.object({
   ministerioId: z.string().min(1, "Ministério é obrigatório"),
@@ -123,6 +142,14 @@ export async function action({ request, context }: Route.ActionArgs) {
     return data({ errors: parsed.error.flatten().fieldErrors }, { status: 422 });
   }
 
+  const voluntarios = lerVoluntarios(parsed.data.voluntarios);
+  if (!voluntarios) {
+    return data(
+      { errors: { voluntarios: ["Lista de voluntários inválida. Recarregue a página e tente de novo."] } },
+      { status: 422 },
+    );
+  }
+
   const input: CriarEscalaInput = {
     ministerioId: parsed.data.ministerioId,
     titulo: parsed.data.culto,
@@ -134,20 +161,14 @@ export async function action({ request, context }: Route.ActionArgs) {
     horaFim: parsed.data.horaFim || undefined,
   };
 
-  const escala = await criarEscala(input, user);
-
-  // Vincula voluntários se houver
-  let voluntarios: Array<{ membroId: string; funcao: string }> = [];
+  // Escala e voluntários gravados juntos pelo service: ou tudo, ou nada (#9).
   try {
-    voluntarios = JSON.parse(parsed.data.voluntarios ?? "[]");
-  } catch {
-    voluntarios = [];
-  }
-
-  for (const v of voluntarios) {
-    if (v.membroId && v.funcao) {
-      await adicionarVoluntario(escala.id, { membroId: v.membroId, funcao: v.funcao }, user);
+    await criarEscala({ ...input, voluntarios }, user);
+  } catch (e) {
+    if (e instanceof BusinessRuleError || e instanceof NotFoundError) {
+      return data({ errors: { voluntarios: [e.message] } }, { status: 422 });
     }
+    throw e;
   }
 
   return redirect("/app/escalas");
@@ -155,6 +176,9 @@ export async function action({ request, context }: Route.ActionArgs) {
 
 export default function NovaEscala({ loaderData }: Route.ComponentProps) {
   const navigation = useNavigation();
+  const actionData = useActionData<typeof action>();
+  const erros = actionData?.errors as Record<string, string[] | undefined> | undefined;
+  const mensagensDeErro = erros ? Object.values(erros).flat().filter(Boolean) : [];
   const isSubmitting = navigation.state === "submitting";
   const { ministerios, membros, cultos, eventos } = loaderData;
 
@@ -338,6 +362,15 @@ export default function NovaEscala({ loaderData }: Route.ComponentProps) {
       </Breadcrumb>
 
       <Form method="post" noValidate className="space-y-6">
+        {mensagensDeErro.length > 0 && (
+          <InfoBox tone="danger" title="Não foi possível criar a escala">
+            <ul className="list-disc pl-4">
+              {mensagensDeErro.map((m) => (
+                <li key={m}>{m}</li>
+              ))}
+            </ul>
+          </InfoBox>
+        )}
         <input type="hidden" name="voluntarios" value={JSON.stringify(voluntarios)} />
         <input type="hidden" name="cultoId" value={cultoId} />
         <input type="hidden" name="eventoId" value={eventoId} />

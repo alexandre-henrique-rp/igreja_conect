@@ -2,8 +2,11 @@
  * Rota /app/escalas — Gestão de Escalas de Voluntários por Ministério.
  */
 import { useMemo, useState } from "react";
-import { Form, Link, redirect, useFetcher } from "react-router";
-import { Button, EmptyState } from "~/components/ds";
+import { Form, Link, data, redirect, useActionData, useFetcher } from "react-router";
+import { z } from "zod";
+import { Button, EmptyState, InfoBox } from "~/components/ds";
+import { BusinessRuleError, NotFoundError } from "~/lib/errors";
+import { mensagemDeErro } from "~/lib/error-messages";
 import { prisma } from "~/db/prisma.server";
 import type { EscalaComVoluntarios } from "~/lib/escalas.server";
 import {
@@ -121,6 +124,26 @@ export async function loader({ context, request }: Route.LoaderArgs) {
   };
 }
 
+const statusEscalaSchema = z.enum(["PENDENTE", "CONFIRMADA", "REALIZADA", "CANCELADA"]);
+
+/**
+ * Converte erro de regra em resposta da própria página (#14). Antes, escala
+ * cancelada, voluntário repetido ou escala apagada viravam página 500.
+ * Escala inexistente vira 404; erro de regra e conflito do Prisma, 422 com a
+ * mensagem exibida no topo da lista.
+ */
+function respostaDeErro(e: unknown) {
+  if (e instanceof NotFoundError) {
+    throw new Response(e.message, { status: 404 });
+  }
+  const codigo = (e as { code?: unknown } | null)?.code;
+  if (e instanceof BusinessRuleError || codigo === "P2002") {
+    const erro = codigo === "P2002" ? "Esse voluntário já está nessa função da escala." : mensagemDeErro(e);
+    return data({ erro }, { status: 422 });
+  }
+  throw e;
+}
+
 export async function action({ context, request }: Route.ActionArgs) {
   const user = context.get(userContext);
   if (!user) throw new Response("Não autenticado.", { status: 401 });
@@ -154,7 +177,11 @@ export async function action({ context, request }: Route.ActionArgs) {
     const funcao = String(formData.get("funcao") ?? "");
     if (!escalaId || !membroId || !funcao)
       throw new Response("Campos obrigatórios.", { status: 400 });
-    await adicionarVoluntario(escalaId, { membroId, funcao }, user);
+    try {
+      await adicionarVoluntario(escalaId, { membroId, funcao }, user);
+    } catch (e) {
+      return respostaDeErro(e);
+    }
     return new Response(null, {
       status: 302,
       headers: { Location: "/app/escalas" },
@@ -165,7 +192,11 @@ export async function action({ context, request }: Route.ActionArgs) {
     const voluntarioId = String(formData.get("voluntarioId") ?? "");
     if (!voluntarioId)
       throw new Response("voluntarioId obrigatório.", { status: 400 });
-    await removerVoluntario(voluntarioId, user);
+    try {
+      await removerVoluntario(voluntarioId, user);
+    } catch (e) {
+      return respostaDeErro(e);
+    }
     return new Response(null, {
       status: 302,
       headers: { Location: "/app/escalas" },
@@ -174,14 +205,14 @@ export async function action({ context, request }: Route.ActionArgs) {
 
   if (intent === "atualizar-status") {
     const escalaId = String(formData.get("escalaId") ?? "");
-    const status = String(formData.get("status") ?? "");
-    if (!escalaId || !status)
-      throw new Response("Campos obrigatórios.", { status: 400 });
-    await atualizarStatus(
-      escalaId,
-      status as "PENDENTE" | "CONFIRMADA" | "REALIZADA" | "CANCELADA",
-      user,
-    );
+    const status = statusEscalaSchema.safeParse(formData.get("status"));
+    if (!escalaId || !status.success)
+      throw new Response("Escala e status válido são obrigatórios.", { status: 400 });
+    try {
+      await atualizarStatus(escalaId, status.data, user);
+    } catch (e) {
+      return respostaDeErro(e);
+    }
     return new Response(null, {
       status: 302,
       headers: { Location: "/app/escalas" },
@@ -470,9 +501,12 @@ function EscalaCard({
               <input type="hidden" name="escalaId" value={escala.id} />
               <select
                 name="status"
+                aria-label="Status da escala"
                 defaultValue={escala.status}
+                // Realizada e cancelada não mudam de status (#10).
+                disabled={escala.status === "REALIZADA" || escala.status === "CANCELADA"}
                 onChange={(e) => e.currentTarget.form?.submit()}
-                className="h-8 px-2 border border-border-strong rounded-md text-xs text-fg focus:outline-none focus:ring-2 focus:ring-accent"
+                className="h-8 px-2 border border-border-strong rounded-md text-xs text-fg focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <option value="PENDENTE">Pendente</option>
                 <option value="CONFIRMADA">Confirmada</option>
@@ -673,6 +707,8 @@ export default function EscalasIndex({ loaderData }: Route.ComponentProps) {
     ministeriosSemAtividades,
     todosOsRequisitos,
   } = loaderData;
+  const actionData = useActionData<typeof action>();
+  const erroDaAcao = actionData && "erro" in actionData ? actionData.erro : null;
   const fetcher = useFetcher();
 
   const [escalaEditando, setEscalaEditando] = useState<string | null>(null);
@@ -705,6 +741,11 @@ export default function EscalasIndex({ loaderData }: Route.ComponentProps) {
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto">
+      {erroDaAcao && (
+        <InfoBox tone="danger" title="Não foi possível concluir a ação" className="mb-4">
+          {erroDaAcao}
+        </InfoBox>
+      )}
       {/* ── Header ── */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
         <div>

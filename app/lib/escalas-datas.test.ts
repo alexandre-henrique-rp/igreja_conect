@@ -11,7 +11,7 @@
  *
  * O teste força o processo em −03, onde o erro aparece.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prismaTest, setupTestDb } from "../../tests/helpers/db";
 import type { SessionUser } from "./session.types";
 
@@ -33,6 +33,16 @@ afterAll(async () => {
   await cleanup();
   if (tzOriginal === undefined) delete process.env.TZ;
   else process.env.TZ = tzOriginal;
+});
+
+// A geração só cria escala de hoje em diante (Fase 22). Os meses testados
+// (março e abril de 2026) precisam estar no futuro: "hoje" é fixado em
+// 15/02/2026. Só o Date é falso; os timers reais continuam (o Prisma usa).
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-02-15T15:00:00.000Z") });
+});
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 let ministerioId = "";

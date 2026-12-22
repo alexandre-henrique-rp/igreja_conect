@@ -35,6 +35,7 @@ import {
   gerarCultosRecorrentes,
 } from "~/lib/disponibilidades.server";
 import { gerarEscalasMes } from "~/lib/gerarEscalas.server";
+import { todayInSaoPaulo } from "~/lib/date";
 import { Button, Input, Select, Breadcrumb, BreadcrumbItem, BreadcrumbSeparator, Modal, ModalBody, ModalFooter } from "~/components/ds";
 import { ErrorAlert } from "~/components/ErrorAlert";
 import { ConflictError, NomeDuplicadoError } from "~/lib/errors";
@@ -112,10 +113,8 @@ export async function loader({ context, params }: Route.LoaderArgs) {
       })
     : [];
 
-  // Buscar atividades e indisponibilidades do mês atual
-  const agora = new Date();
-  const mes = agora.getMonth() + 1;
-  const ano = agora.getFullYear();
+  // Atividades e indisponibilidades do mês corrente de São Paulo.
+  const [ano, mes] = todayInSaoPaulo().split("-").map(Number) as [number, number];
 
   const [atividadesRaw, indisponibilidadesRaw] = await Promise.all([
     listarAtividades(ministerioId, undefined, mes, ano),
@@ -406,9 +405,9 @@ export async function action({ context, request, params }: Route.ActionArgs) {
 
   // ── Gerar escalas do mês ──
   if (intent === "gerar-escalas") {
-    const agora = new Date();
-    const mes = agora.getMonth() + 1;
-    const ano = agora.getFullYear();
+    // Mês corrente de São Paulo, não do relógio do servidor (em UTC, a
+    // noite do último dia já é o mês seguinte).
+    const [ano, mes] = todayInSaoPaulo().split("-").map(Number) as [number, number];
     await gerarCultosRecorrentes(ministerioId, mes, ano, user);
     const result = await gerarEscalasMes(ministerioId, mes, ano, user);
     return new Response(

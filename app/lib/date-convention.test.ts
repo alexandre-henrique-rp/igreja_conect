@@ -28,6 +28,8 @@ const RAIZ = join(import.meta.dirname, "..");
  * Dívida conhecida, por padrão. Cada lista é o retrato do código quando o
  * padrão passou a ser vigiado; ela só pode encolher.
  *
+ * Fase 22 tirou `ministerios.$id.tsx` (mês corrente do relógio do servidor).
+ *
  * Fase 21 tirou daqui `disponibilidades.server.ts`, `escalas._index.tsx` e
  * `eventos._index.tsx`, e acrescentou três padrões que a guarda não via e que
  * deixaram passar erros reais: o evento gravado 3 h adiantado (ISO local), a
@@ -38,7 +40,6 @@ const DEBITO_ANTIGO = new Set([
   "components/CalendarioDisponibilidade.tsx",
   "routes/app/escalas.novo.tsx",
   "routes/app/escalas.$id.editar.tsx",
-  "routes/app/ministerios.$id.tsx",
   "routes/app/estoque._index.tsx",
   "routes/app/estoque.movimentacoes.tsx",
   "routes/app/visitantes._index.tsx",
@@ -103,7 +104,7 @@ const PADROES = [
     regex: /toISOString\(\)\s*\.\s*(split\(|slice\()/,
     alternativa: "toIsoCalendarDate() ou todayInSaoPaulo()",
     debito: DEBITO_ANTIGO,
-    teto: 16,
+    teto: 15,
   },
   {
     nome: "getDate() / getMonth() / getFullYear() locais",
@@ -111,7 +112,7 @@ const PADROES = [
     alternativa:
       "os getters UTC para data de calendário, ou formatInstantBR() para instante",
     debito: DEBITO_ANTIGO,
-    teto: 16,
+    teto: 15,
   },
   {
     nome: "new Date(ano, mes, dia) no fuso do processo",

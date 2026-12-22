@@ -224,3 +224,12 @@ Respondidas durante a execução da suíte, serão aplicadas em seguida:
   checagem de Origin, `err.message` cru em 6 ações, dízimo dedutível no dashboard.
 - `pnpm audit --prod`: 65 alertas; no caminho de produção, react-router, zod, sharp.
 - Nada corrigido; nada enviado ao remoto (21+ commits locais).
+
+## Fase 22 — Regras de escalas
+- `55850268`: líder opera só onde `lider = true`; indisponibilidade e função checam o ministério.
+- Regeração preserva escala passada, não PENDENTE ou editada (`editadaManualmente`, migração `20261222180000`, backup do dev.db em `/tmp/dev.db.bak-fase22`); apagar e recriar em `$transaction`; sorteio sem repetir pessoa e respeitando `funcaoId`.
+- `adicionarVoluntario`/`removerVoluntario` recusam escala terminal; adicionar recusa indisponível. CANCELADA terminal.
+- `escalas.novo`: voluntários por zod, criação aninhada (atômica), erros exibidos com `<InfoBox>`.
+- `escalas._index`: status por `z.enum`, 404/422 tratados, banner de erro.
+- Testes novos: `escalas-geracao.test.ts` (15), `escalas._index.test.tsx` (5), 4 em `escalas.novo.test.tsx`. Prova de reversão: 12/15, 4/4 e 5/5 falhavam antes.
+- `escalas-datas.test.ts`: "hoje" fixado em 15/02/2026 (março de 2026 já é passado).
