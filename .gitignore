@@ -1,5 +1,11 @@
 .DS_Store
 .env
+# Qualquer .env.* com valores reais fica fora do git. `.env.development`
+# esteve versionado de 2026-06-15 a 2026-12 com um SESSION_SECRET real, e o
+# repositório é público: o valor continua no histórico e precisa ser trocado
+# em todo ambiente que o usava (Fase 18, F-09).
+.env.*
+!.env.example
 /node_modules/
 
 # React Router

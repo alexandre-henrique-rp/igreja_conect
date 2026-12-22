@@ -2,7 +2,7 @@
  * "Signed URLs" para o driver local (`STORAGE_PROVIDER=local`).
  *
  * S3 assina URLs com a secret key da conta; aqui não existe esse conceito,
- * então geramos um token HMAC-SHA256 (assinado com `SESSION_SECRET`) com
+ * então geramos um token HMAC-SHA256 (assinado com `STORAGE_SIGNING_SECRET`) com
  * expiração embutida, verificado pela rota `/api/files/:bucket/*`.
  *
  * **Não é um substituto de autenticação** — a rota de serving também
@@ -12,16 +12,15 @@
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { STORAGE_CONFIG } from "./config.server";
+import { obterSegredo } from "../secrets.server";
 
+/**
+ * Chave própria das URLs assinadas. Antes era o `SESSION_SECRET`, publicado no
+ * GitHub em `.env.development`: com ele, qualquer pessoa assinava uma URL com
+ * validade arbitrária para qualquer arquivo. Sem valor padrão.
+ */
 function getSecret(): string {
-  const secret = process.env.SESSION_SECRET;
-  if (!secret) {
-    if (process.env.NODE_ENV === "production") {
-      throw new Error("[storage/local] SESSION_SECRET é obrigatório em produção");
-    }
-    return "dev-insecure-secret-change-me";
-  }
-  return secret;
+  return obterSegredo("STORAGE_SIGNING_SECRET");
 }
 
 function sign(payload: string): string {

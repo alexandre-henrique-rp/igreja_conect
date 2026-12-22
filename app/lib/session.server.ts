@@ -1,12 +1,5 @@
-// SEC-003 (S06-REWORK): SESSION_SECRET validation — must be set and >= 32 chars in production
-if (process.env.NODE_ENV === "production" && !process.env.SESSION_SECRET) {
-  throw new Error("SESSION_SECRET obrigatório em produção");
-}
-if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.length < 32) {
-  throw new Error("SESSION_SECRET deve ter >= 32 caracteres");
-}
-
 import { prisma } from "~/db/prisma.server";
+import { obterSegredo, validarSegredos } from "./secrets.server";
 import { createCookie } from "react-router";
 import type { PrismaClient } from "../../generated/prisma/client";
 
@@ -42,8 +35,15 @@ export const sessionCookie = createCookie(SESSION_COOKIE_NAME, {
   secure: process.env.NODE_ENV === "production",
   path: "/",
   maxAge: SLIDING_TTL_MS / 1000,
-  secrets: [process.env.SESSION_SECRET ?? "dev-only-not-secret"],
+  // Sem fallback: ausente ou curto, o módulo não carrega (ver secrets.server.ts).
+  secrets: [obterSegredo("SESSION_SECRET")],
 });
+
+// Boot: este módulo é importado pelo middleware de toda rota autenticada e pelo
+// login, então validar aqui faz a aplicação recusar subir com qualquer um dos
+// três segredos ausente, curto ou repetido — em vez de falhar só na primeira
+// URL assinada ou no primeiro log de auditoria.
+validarSegredos();
 
 /**
  * Subset de Membro que vai para a session — nunca inclui `senhaHash`.

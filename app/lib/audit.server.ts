@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { prisma } from "~/db/prisma.server";
+import { obterSegredo } from "./secrets.server";
 
 /**
  * Logger seguro de auditoria (S00-T06).
@@ -43,20 +44,14 @@ export function safeLog(event: Record<string, unknown>): void {
 }
 
 /**
- * Deriva o segredo usado no HMAC do IP.
+ * Chave do HMAC do IP.
  *
- * Reaproveita `SESSION_SECRET` com um rótulo de separação de domínio, para que
- * o mesmo segredo em dois usos não produza valores intercambiáveis.
+ * Antes era derivada do `SESSION_SECRET`, que está publicado no GitHub em
+ * `.env.development`. Com ela, os 2³² IPv4 voltavam a ser revertidos por força
+ * bruta, anulando a pseudonimização. Chave própria, sem valor padrão.
  */
 function segredoDoIp(): string {
-  const base = process.env.SESSION_SECRET;
-  if (!base) {
-    // Em produção a ausência é erro de configuração; `session.server.ts` já
-    // valida isso no boot. Aqui o fallback evita derrubar o log de auditoria
-    // em ambiente de teste.
-    return "ip-hash-sem-segredo-apenas-testes";
-  }
-  return `${base}:ip-hash`;
+  return obterSegredo("IP_HASH_SECRET");
 }
 
 /**
@@ -74,7 +69,7 @@ function segredoDoIp(): string {
  * SHA-256 puro e não são comparáveis com os novos. Nenhum código compara
  * `ipHash` entre registros, então o impacto é só de correlação histórica.
  */
-function hashIP(ip: string | undefined | null): string | null {
+export function hashIP(ip: string | undefined | null): string | null {
   if (!ip || ip === "unknown") return null;
   return createHmac("sha256", segredoDoIp()).update(ip).digest("hex");
 }
@@ -82,7 +77,7 @@ function hashIP(ip: string | undefined | null): string | null {
 /**
  * Persiste um evento de auditoria no banco (tabela `audit_log`).
  *
- * O IP é hasheado com SHA-256 antes de ser armazenado (LGPD art. 46).
+ * O IP é gravado como HMAC-SHA256 com `IP_HASH_SECRET` (LGPD art. 46).
  * Também imprime no console via `safeLog` para compatibilidade.
  *
  * @param event - Dados do evento de auditoria.

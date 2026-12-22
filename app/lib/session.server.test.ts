@@ -157,7 +157,7 @@ describe("session.server — SESSION_SECRET startup validation (SEC-003)", () =>
     }
 
     expect(threw).toBe(true);
-    expect(errorMsg).toMatch(/SESSION_SECRET.*obrigat/);
+    expect(errorMsg).toMatch(/SESSION_SECRET.*não configurado/);
   });
 
   it("deve jogar Error se SESSION_SECRET tem menos de 32 caracteres", async () => {
