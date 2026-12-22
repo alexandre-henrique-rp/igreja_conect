@@ -6,6 +6,7 @@ import { assertCanBaixarPerda } from "~/lib/rbac.server";
 import { getItemEstoqueDetalhe } from "~/lib/itemEstoque.server";
 import { baixaPorPerda } from "~/lib/manutencao.server";
 import { BaixaPerdaSchema } from "~/lib/schemas/estoque";
+import { mensagemDeErro } from "~/lib/error-messages";
 
 export function meta() {
   return [{ title: "Baixa por Perda · Estoque · Igreja Conect" }];
@@ -48,9 +49,11 @@ export async function action({ params, request, context }: Route.ActionArgs) {
   try {
     await baixaPorPerda(params.id, parsed.data, user);
     return redirect("/app/estoque?toast=item-baixado");
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (err instanceof Response) throw err;
-    return { success: false, error: err.message, values: raw };
+    // X4: o texto do Prisma fica no log; o usuário recebe a mensagem de domínio.
+    console.error(err);
+    return { success: false, error: mensagemDeErro(err), values: raw };
   }
 }
 

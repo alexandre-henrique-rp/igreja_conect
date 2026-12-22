@@ -233,3 +233,8 @@ Respondidas durante a execução da suíte, serão aplicadas em seguida:
 - `escalas._index`: status por `z.enum`, 404/422 tratados, banner de erro.
 - Testes novos: `escalas-geracao.test.ts` (15), `escalas._index.test.tsx` (5), 4 em `escalas.novo.test.tsx`. Prova de reversão: 12/15, 4/4 e 5/5 falhavam antes.
 - `escalas-datas.test.ts`: "hoje" fixado em 15/02/2026 (março de 2026 já é passado).
+
+## Fase 23 — Headers, dependências e erros
+- CSP com nonce (entry.server + NonceContext + root) e cabeçalhos fixos em server.mjs, regra em `seguranca-http.ts`. Smoke com `node server.mjs` + curl: 6/6 scripts com o nonce do cabeçalho; Playwright (headless shell 1260): login, /app e navegação para /app/membros sem erro nem aviso. `interest-cohort` removido da Permissions-Policy (o Chromium avisa que não conhece). `upgrade-insecure-requests` fora (quebraria o build servido em http local).
+- Dependências: react-router 7.18.8, zod 4.6.7, sharp 0.35.6, express 4.22.3; `pnpm dedupe`. Restam só alertas da CLI do Prisma.
+- X4: teste `app/routes/app/erros-crus.test.ts` (6/6 falhavam antes). A10: `app/routes/api/uploads-detalhes.test.ts` (2/3 falhavam antes).

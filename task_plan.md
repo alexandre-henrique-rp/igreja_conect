@@ -4,10 +4,10 @@
 Corrigir os bugs da auditoria do Igreja Conect (RR7 + Prisma + SQLite), em ordem de severidade e depois os itens de frontend/CSS, com cada fase entregando um incremento funcional e testável, escrevendo o teste que falha antes da correção (TDD).
 
 ## Next Step
-Fase 23: headers de segurança (CSP com nonce), atualização de react-router/zod/sharp e `err.message` cru nas ações de estoque e lançamentos.
+Fase 24: storage (A6–A9, A12, A13, vídeo de 100 MB), eventos/células vs matriz, escopo do visitante, acolhimento (S7, S9, S10) e baixos restantes.
 
 ## Current Phase
-Phase 23
+Phase 24
 
 ## Phases
 
@@ -335,10 +335,14 @@ Phase 23
 - **Status:** complete
 
 ### Phase 23: Headers, dependências e erros
-- [ ] X1: CSP com nonce, `frame-ancestors`, nosniff, Referrer-Policy, Permissions-Policy, HSTS em produção
-- [ ] Atualizar `react-router` ≥ 7.18.5, `zod` ≥ 4.6.6, `sharp` ≥ 0.35.5
-- [ ] X4: `err.message` cru → `mensagemDeErro` nas 6 ações; A10 sem stack em `rejectionDetails`
-- **Status:** pending
+- [x] X1: CSP com nonce por requisição (`app/entry.server.tsx`, `app/lib/nonce.ts`, `root.tsx`); `frame-ancestors 'none'`; em dev só reporta (HMR do Vite)
+- [x] X1: nosniff, X-Frame-Options, Referrer-Policy, Permissions-Policy, COOP e HSTS (só produção) em toda resposta via `server.mjs`; regra única em `seguranca-http.ts` (raiz, copiado no Dockerfile)
+- [x] Verificado no navegador (Playwright, build de produção): login, painel e navegação sem violação de CSP nem aviso
+- [x] `react-router`/`@react-router/*` 7.16.0 → 7.18.8 (última da linha 7), `zod` 4.6.7, `sharp` 0.35.6; `express` 4.22.3 e transitivos (`proxy-addr`, `body-parser`, `qs`) corrigidos
+- [x] X4: `err.message` cru → `mensagemDeErro` nas 6 ações, com o original no log
+- [x] A10: `GET /api/uploads/:id` não devolve detalhe de FAILED; REJECTED só com campos permitidos; POST não grava stack/endpoint no banco
+- Pendência de fornecedor: os alertas restantes do `pnpm audit --prod` vêm todos da CLI do Prisma (`@prisma/client > prisma`); 7.8.0 é a última estável
+- **Status:** complete
 
 ### Phase 24: Storage e o restante
 - [ ] A3, A6–A9, A12, A13; limite de vídeo — **depende de decisão**

@@ -5,6 +5,7 @@ import { userContext } from "~/lib/user-context";
 import { assertCanManageEstoque } from "~/lib/rbac.server";
 import { criarItem } from "~/lib/itemEstoque.server";
 import { ItemEstoqueCreateSchema } from "~/lib/schemas/estoque";
+import { mensagemDeErro } from "~/lib/error-messages";
 
 export function meta() {
   return [{ title: "Novo Produto · Estoque · Igreja Conect" }];
@@ -38,14 +39,16 @@ export async function action({ request, context }: Route.ActionArgs) {
   try {
     const item = await criarItem(parsed.data, user);
     return redirect(`/app/estoque/${item.id}`);
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (err instanceof Response) {
       if (err.status === 409) {
         return { success: false, error: err.statusText || "Número de série já cadastrado.", values: raw };
       }
       throw err;
     }
-    return { success: false, error: err.message, values: raw };
+    // X4: o texto do Prisma fica no log; o usuário recebe a mensagem de domínio.
+    console.error(err);
+    return { success: false, error: mensagemDeErro(err), values: raw };
   }
 }
 

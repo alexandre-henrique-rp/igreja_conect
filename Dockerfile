@@ -27,7 +27,7 @@ COPY --from=build /app/generated /app/generated
 COPY --from=build /app/prisma /app/prisma
 COPY --from=build /app/prisma.config.ts /app/prisma.config.ts
 COPY --from=build /app/scripts /app/scripts
-COPY package.json pnpm-workspace.yaml .npmrc docker-entrypoint.sh server.mjs ./
+COPY package.json pnpm-workspace.yaml .npmrc docker-entrypoint.sh server.mjs seguranca-http.ts ./
 # Quantos proxies confiáveis ficam na frente do Node (ver app/lib/client-ip.server.ts).
 # 0 = sem proxy; 1 = nginx/Caddy/Traefik; 2 = Cloudflare + proxy.
 ENV TRUST_PROXY_HOPS=1

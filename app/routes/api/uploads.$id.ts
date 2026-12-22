@@ -5,7 +5,7 @@
  * - PROCESSING → 202 com `{ status: "PROCESSING" }`
  * - REJECTED → 410 com `{ status, reason, details }`
  * - READY → 200 com URLs assinadas (preview lg/md/sm + download)
- * - FAILED → 500 com `{ status, lastError }`
+ * - FAILED → 500 com `{ status, reason }` — sem detalhe (A10)
  */
 import type { Route } from "./+types/uploads.$id";
 import { data } from "react-router";
@@ -13,6 +13,29 @@ import { getUserFromRequest } from "~/lib/session.server";
 import { prisma } from "~/db/prisma.server";
 import { getSignedDownloadUrl, getSignedPreviewUrl } from "~/lib/storage/signed-url.server";
 import { podeVerUpload } from "~/lib/storage/acesso.server";
+
+/**
+ * Campos de `rejectionDetails` que podem ir ao navegador numa recusa: explicam
+ * ao usuário por que o arquivo foi recusado (worker: `mime_mismatch` e
+ * `virus_detected`). O resto fica só no banco e no log (A10).
+ */
+const DETALHES_PUBLICOS = ["declared", "detected", "scanner", "threat"] as const;
+
+function detalhesPublicos(bruto: string | null): Record<string, unknown> | null {
+  if (!bruto) return null;
+  let obj: unknown;
+  try {
+    obj = JSON.parse(bruto);
+  } catch {
+    return null;
+  }
+  if (typeof obj !== "object" || obj === null) return null;
+  const saida: Record<string, unknown> = {};
+  for (const k of DETALHES_PUBLICOS) {
+    if (k in obj) saida[k] = (obj as Record<string, unknown>)[k];
+  }
+  return Object.keys(saida).length > 0 ? saida : null;
+}
 
 export async function loader({ params, request }: Route.LoaderArgs) {
   const user = await getUserFromRequest(request);
@@ -55,7 +78,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
         uploadId: upload.id,
         status: "REJECTED",
         reason: upload.rejectionReason,
-        details: upload.rejectionDetails ? JSON.parse(upload.rejectionDetails) : null,
+        details: detalhesPublicos(upload.rejectionDetails),
       },
       { status: 410 },
     );
@@ -67,8 +90,9 @@ export async function loader({ params, request }: Route.LoaderArgs) {
       {
         uploadId: upload.id,
         status: "FAILED",
+        // Falha é do servidor (rede, storage, processamento): o detalhe tem
+        // stack, endpoint e chave internos e fica só no banco e no log.
         reason: upload.rejectionReason,
-        details: upload.rejectionDetails ? JSON.parse(upload.rejectionDetails) : null,
       },
       { status: 500 },
     );

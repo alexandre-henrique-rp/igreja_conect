@@ -10,7 +10,9 @@
  * - grava `socket.remoteAddress` no cabeçalho interno `x-conexao-ip`, sempre
  *   **sobrescrevendo** o que o cliente tenha mandado;
  * - define `IGREJA_CONEXAO_CONFIAVEL=1`, que diz ao app que esse cabeçalho foi
- *   escrito aqui (`app/lib/client-ip.server.ts`).
+ *   escrito aqui (`app/lib/client-ip.server.ts`);
+ * - aplica os cabeçalhos de segurança fixos a toda resposta
+ *   (`seguranca-http.ts`).
  *
  * Variáveis: `PORT` (padrão 3000), `HOST` (padrão 0.0.0.0),
  * `TRUST_PROXY_HOPS` (lida pelo app; padrão 1).
@@ -34,6 +36,8 @@ const { default: compression } = await import("compression");
 const { default: express } = await import("express");
 const { default: morgan } = await import("morgan");
 const { createRequestHandler } = await import("@react-router/express");
+// O Node 24 executa TypeScript só com tipos, sem build (ver o arquivo).
+const { cabecalhosFixos } = await import("./seguranca-http.ts");
 
 const CABECALHO_IP_CONEXAO = "x-conexao-ip";
 const PORT = Number(process.env.PORT ?? 3000);
@@ -45,6 +49,15 @@ const build = await import(pathToFileURL(BUILD).href);
 
 const app = express();
 app.disable("x-powered-by");
+
+// Cabeçalhos de segurança em toda resposta, inclusive /api e estáticos (X1).
+// A CSP, que depende do nonce da página, sai de app/entry.server.tsx.
+const CABECALHOS_FIXOS = cabecalhosFixos({ producao: process.env.NODE_ENV === "production" });
+app.use((_req, res, next) => {
+  res.set(CABECALHOS_FIXOS);
+  next();
+});
+
 app.use(compression());
 
 // Estáticos, com a mesma política de cache do `react-router-serve`.

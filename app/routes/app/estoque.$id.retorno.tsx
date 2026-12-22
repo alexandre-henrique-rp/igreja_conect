@@ -5,6 +5,7 @@ import { prisma } from "~/db/prisma.server";
 import { assertCanSendToMaintenance } from "~/lib/rbac.server";
 import { getItemEstoqueDetalhe } from "~/lib/itemEstoque.server";
 import { retornarDeManutencao } from "~/lib/manutencao.server";
+import { mensagemDeErro } from "~/lib/error-messages";
 
 export function meta() {
   return [{ title: "Retorno de Manutenção · Estoque · Igreja Conect" }];
@@ -39,9 +40,11 @@ export async function action({ params, request, context }: Route.ActionArgs) {
   try {
     await retornarDeManutencao(manutencaoId, user);
     return redirect(`/app/estoque/${params.id}?toast=retorno-manutencao`);
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (err instanceof Response) throw err;
-    return { success: false, error: err.message };
+    // X4: o texto do Prisma fica no log; o usuário recebe a mensagem de domínio.
+    console.error(err);
+    return { success: false, error: mensagemDeErro(err) };
   }
 }
 

@@ -5,6 +5,7 @@ import { assertCanSendToMaintenance } from "~/lib/rbac.server";
 import { getItemEstoqueDetalhe } from "~/lib/itemEstoque.server";
 import { enviarParaManutencao } from "~/lib/manutencao.server";
 import { ManutencaoCreateSchema } from "~/lib/schemas/estoque";
+import { mensagemDeErro } from "~/lib/error-messages";
 
 export function meta() {
   return [{ title: "Enviar para Manutenção · Estoque · Igreja Conect" }];
@@ -50,9 +51,11 @@ export async function action({ params, request, context }: Route.ActionArgs) {
   try {
     await enviarParaManutencao({ ...parsed.data, itemId: params.id }, user);
     return redirect(`/app/estoque/${params.id}?toast=enviado-manutencao`);
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (err instanceof Response) throw err;
-    return { success: false, error: err.message, values: raw };
+    // X4: o texto do Prisma fica no log; o usuário recebe a mensagem de domínio.
+    console.error(err);
+    return { success: false, error: mensagemDeErro(err), values: raw };
   }
 }
 

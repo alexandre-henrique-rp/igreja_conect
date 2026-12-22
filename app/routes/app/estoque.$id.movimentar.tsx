@@ -5,6 +5,7 @@ import { assertCanMovimentarConsumo } from "~/lib/rbac.server";
 import { getItemEstoqueDetalhe } from "~/lib/itemEstoque.server";
 import { criarMovimentacao } from "~/lib/movimentacao.server";
 import { MovimentacaoCreateSchema } from "~/lib/schemas/estoque";
+import { mensagemDeErro } from "~/lib/error-messages";
 
 export function meta() {
   return [{ title: "Movimentar · Estoque · Igreja Conect" }];
@@ -48,9 +49,11 @@ export async function action({ params, request, context }: Route.ActionArgs) {
   try {
     await criarMovimentacao({ ...parsed.data, itemId: params.id }, user);
     return redirect(`/app/estoque/${params.id}?toast=movimentacao-registrada`);
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (err instanceof Response) throw err;
-    return { success: false, error: err.message, values: raw };
+    // X4: o texto do Prisma fica no log; o usuário recebe a mensagem de domínio.
+    console.error(err);
+    return { success: false, error: mensagemDeErro(err), values: raw };
   }
 }
 

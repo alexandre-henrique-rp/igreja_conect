@@ -142,7 +142,9 @@ export async function action({ request, context }: Route.ActionArgs) {
       }
       return data({ formError: null, fieldErrors, defaultValues: raw }, { status: 422 });
     }
-    const message = err instanceof Error ? err.message : "Erro inesperado ao salvar lançamento.";
+    // X4: o texto do Prisma fica no log; o usuário recebe a mensagem de domínio.
+    console.error(err);
+    const message = mensagemDeErro(err);
     return data(
       { formError: message, fieldErrors: {}, defaultValues: raw },
       { status: 500 }

@@ -157,13 +157,15 @@ export async function action({ request }: Route.ActionArgs) {
       endpoint: STORAGE_CONFIG.endpoint,
       key: stagingKey,
     };
+    // Detalhe completo só no log do servidor. No banco fica o tipo do erro, e
+    // o GET /api/uploads/:id não devolve detalhe de FAILED (A10).
     console.error("[upload] staging_upload_failed:", errorDetails);
     await prisma.upload.update({
       where: { id: uploadId },
       data: {
         status: "FAILED",
         rejectionReason: "staging_upload_failed",
-        rejectionDetails: JSON.stringify(errorDetails),
+        rejectionDetails: JSON.stringify({ name: errorDetails.name }),
         failedAt: new Date(),
       },
     });

@@ -9,6 +9,7 @@ import {
 
 import type { Route } from "./+types/root";
 import { ToastProvider } from "./components/ToastProvider";
+import { useNonce } from "./lib/nonce";
 import "./app.css";
 
 export const links: Route.LinksFunction = () => [
@@ -26,6 +27,8 @@ export const links: Route.LinksFunction = () => [
 ];
 
 export function Layout({ children }: { children: React.ReactNode }) {
+  // Nonce da CSP (entry.server.tsx). Todo <script> inline precisa dele.
+  const nonce = useNonce();
   return (
     <html lang="pt-BR">
       <head>
@@ -34,6 +37,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <Meta />
         <Links />
         <script
+          nonce={nonce}
+          // O navegador esconde o nonce depois de carregar; no cliente ele é
+          // undefined e a diferença é esperada.
+          suppressHydrationWarning
           dangerouslySetInnerHTML={{
             __html: `(function(){try{var m=document.cookie.match(/(?:^|;\\s*)ic-theme=([^;]+)/);var v=m?m[1]:'auto';if(v==='light'||v==='dark'){document.documentElement.setAttribute('data-theme',v);}}catch(e){}})();`,
           }}
@@ -41,8 +48,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
       </head>
       <body className="bg-bg text-fg">
         <ToastProvider>{children}</ToastProvider>
-        <ScrollRestoration />
-        <Scripts />
+        <ScrollRestoration nonce={nonce} />
+        <Scripts nonce={nonce} />
       </body>
     </html>
   );
