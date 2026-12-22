@@ -1583,3 +1583,32 @@ Node, limite de vídeo. **Nova:** produção usa o mesmo `SESSION_SECRET`?
 
 Efeito colateral aceito: trocar `IP_HASH_SECRET` muda o HMAC dos IPs gravados
 daqui em diante; nenhum código compara `ipHash` entre registros.
+
+---
+
+# Fase 19 — Controle de acesso e escopo (corrigido)
+
+Duas fontes únicas novas, no mesmo espírito de `escopoDeMembros`:
+
+- `escopoDeLancamentos(user)` (`lancamentos.server.ts`) — quem não vê dízimo
+  não alcança lançamento de DÍZIMO por nenhum caminho. Quatro caminhos o
+  ignoravam: troca de status (F-07), comprovante (A1), dashboard (N-4) e
+  `/api/uploads/:id` (A4).
+- `podeVerUpload` / `podeEnviarUpload` (`storage/acesso.server.ts`) — acesso a
+  arquivo decidido pelo contexto em que ele está vinculado, não só pelo cargo.
+
+As rotas `/api/lancamentos/:id/anexo` e `/api/membros/:id/avatar` deixaram de
+gravar direto no banco; a regra está em `vincularComprovante` e `vincularAvatar`,
+que validam o upload com `buscarUploadVinculavel`.
+
+Nota sobre N-4: além de filtrar o agregado, a **variação percentual do saldo**
+deixou de ser exposta a quem não vê dízimo. O saldo total dos caixas inclui
+dízimos por definição (a matriz dá ✅ Financeiro ao SECRETARIO), mas a variação
+do mês, combinada com o gráfico sem dízimo, devolvia o total exato.
+
+Achado de passagem: `listarPorCaixa` sobrescrevia `where.categoria` com o
+filtro de dízimo e descartava a categoria escolhida na tela pelo SECRETARIO.
+
+**Ressalva de dados legados (A3):** uploads antigos continuam com
+`storageKeyPrefix = sha256`. Dois registros antigos do mesmo arquivo ainda
+dividem o objeto físico; os novos não.

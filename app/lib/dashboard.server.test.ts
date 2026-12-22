@@ -198,4 +198,50 @@ describe("dashboard.server — getDashboardData", () => {
     const data = await getDashboardData(adminUser());
     expect(data.alertasNaoLidos).toBe(0);
   });
+
+  /**
+   * N-4 (RN-MEM-03). O gráfico de fluxo já excluía DÍZIMO para quem não pode
+   * vê-lo, mas o movimento do mês (que alimenta a variação do saldo) não
+   * excluía. Da variação percentual se recupera `entradas − saídas` do mês;
+   * subtraindo as entradas do gráfico, sobra o total de dízimos do mês.
+   */
+  it("SECRETARIO não consegue deduzir o total de dízimos do mês", async () => {
+    const caixa = await prismaTest.caixa.create({
+      data: { nome: "Caixa Dízimo", saldoCentavos: 100_000, ativo: true },
+    });
+    const membro = await makeMembro("Dizimista", { tipo: "MEMBRO_ATIVO" });
+    for (const [categoria, valor] of [["DIZIMO", 30_000], ["OFERTA", 5_000]] as const) {
+      await prismaTest.lancamento.create({
+        data: {
+          tipo: "ENTRADA",
+          categoria,
+          valorCentavos: valor,
+          descricao: categoria,
+          caixaId: caixa.id,
+          membroId: categoria === "DIZIMO" ? membro.id : null,
+          dataCompetencia: todayAsCalendarDate(),
+        },
+      });
+    }
+    const sec = await makeMembro("Sec", { tipo: "MEMBRO_ATIVO" });
+
+    const d = await getDashboardData({
+      id: sec.id,
+      nome: "Sec",
+      cargo: "SECRETARIO",
+      isDiscipulador: false,
+      ministeriosLiderados: [],
+    });
+
+    const entradasNoGrafico = d.fluxoCaixa.reduce((t, m) => t + m.entradasCentavos, 0);
+    expect(entradasNoGrafico).toBe(5_000);
+    expect(d.variacoes.saldo).toBeNull();
+    // Nenhum número exposto é o total de dízimos (300000 de saldo não conta).
+    expect(JSON.stringify(d)).not.toMatch(/(?<![0-9])30000(?![0-9])/);
+    expect(d.ultimasContribuicoes.every((c) => c.tipo !== "DÍZIMO")).toBe(true);
+
+    // Quem vê dízimo continua com a variação.
+    const a = await getDashboardData(adminUser());
+    expect(a.variacoes.saldo).not.toBeNull();
+  });
 });

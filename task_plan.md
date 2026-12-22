@@ -4,10 +4,10 @@
 Corrigir os bugs da auditoria do Igreja Conect (RR7 + Prisma + SQLite), em ordem de severidade e depois os itens de frontend/CSS, com cada fase entregando um incremento funcional e testável, escrevendo o teste que falha antes da correção (TDD).
 
 ## Next Step
-Fase 19: controle de acesso e escopo de dados, começando por F-05 (loader de `ministerios.$id` sem RBAC).
+Fase 20: sessão, login e endpoints públicos — S3 (sessão vencida renovada), S4/S11 (convite), X2 (limite de corpo no `/login`), X3 (Origin em `/api/*`). S5 depende do número de proxies.
 
 ## Current Phase
-Phase 19
+Phase 20
 
 ## Phases
 
@@ -296,12 +296,15 @@ Phase 19
 - **Status:** complete
 
 ### Phase 19: Controle de acesso e escopo de dados
-- [ ] F-05: loader de `ministerios.$id` com RBAC e escopo
-- [ ] F-01: KPIs e lista de discipuladores de `/app/membros` com `escopoDeMembros`
-- [ ] Loaders de `eventos.novo`, `celulas.novo`, `celulas.$id.editar` com RBAC e escopo; e-mail em `celulas.$id` (#5); N-5 ficha do membro
-- [ ] Dízimo para SECRETARIO: A1 (anexo), F-07 (status), N-4 (dashboard), A4 (`/api/uploads/:id`)
-- [ ] A2: vínculo de upload valida dono, contexto, kind e `deletedAt`; A5 FINANCEIRO anexa comprovante
-- **Status:** in_progress
+- [x] F-05: `assertCanReadMinisterio` (403 sem cargo, LIDER só nos que lidera, 404 nos outros); lista de membros para adicionar só a quem adiciona; `canEdit` e action com a regra do service
+- [x] F-01: cartões e filtro de discipulador de `/app/membros` com `escopoDeMembros`
+- [x] `eventos.novo`, `celulas.novo`, `celulas.$id.editar`: gate de escrita do service no loader; `celulas.$id` e N-5 com escopo
+- [x] Dízimo para SECRETARIO: `escopoDeLancamentos` como fonte única; F-07 e A1 movidos para `atualizarStatusLancamento`/`vincularComprovante`; N-4 sem variação de saldo para quem não vê dízimo; A4 via `podeVerUpload`
+- [x] A2: `buscarUploadVinculavel` (dono, contexto, kind, `deletedAt`, não vinculado); avatar em `vincularAvatar`; variants apagadas na troca
+- [x] A3: sem dedup entre usuários; chave física pelo id do upload. A5: `podeEnviarUpload` por contexto. A6 parcial: exclusão desvincula comprovante; extrato ignora excluído
+- [x] Bônus: `listarPorCaixa` não descarta mais a categoria escolhida pelo SECRETARIO
+- [x] Testes: 11 de ministério, 2 de KPIs, 18 de formulários, 3 de detalhe, 1 de dashboard, 20 de escritas e acesso; reversão provada em N-4, F-07/A1, A2 e A4
+- **Status:** complete
 
 ### Phase 20: Sessão, login e endpoints públicos
 - [ ] S3: sessão vencida por inatividade é recusada
@@ -309,7 +312,7 @@ Phase 19
 - [ ] X2: `/login` rejeita corpo grande antes de ler; não grava `AuditLog` a cada bloqueio
 - [ ] X3: `/api/*` mutáveis checam Origin
 - [ ] S5: rate limit por IP+e-mail e IP de proxy confiável — **depende do número de proxies**
-- **Status:** pending
+- **Status:** in_progress
 
 ### Phase 21: Datas
 - [ ] Evento gravado no fuso de São Paulo (#2); patrimônio com `formatCalendarDateBR` (#3)

@@ -206,7 +206,13 @@ export async function getDashboardData(
     canSeeFinance
       ? prisma.lancamento.groupBy({
           by: ["tipo"],
-          where: { caixa: { ativo: true }, dataCompetencia: { gte: startOfMonth } },
+          where: {
+            caixa: { ativo: true },
+            dataCompetencia: { gte: startOfMonth },
+            // Mesmo filtro do gráfico; a variação acima já é omitida, mas o
+            // agregado não precisa carregar dízimo para quem não o vê.
+            ...(canSeeDizimos ? {} : { categoria: { not: "DIZIMO" as const } }),
+          },
           _sum: { valorCentavos: true },
         })
       : Promise.resolve([] as Array<{ tipo: string; _sum: { valorCentavos: number | null } }>),
@@ -240,7 +246,12 @@ export async function getDashboardData(
   const saidasMes = movimentoMes.find((m) => m.tipo === "SAIDA")?._sum.valorCentavos ?? 0;
   const saldoInicioMes = saldoTotalCentavos - (entradasMes - saidasMes);
   const variacoes = {
-    saldo: canSeeFinance ? variacaoPercentual(saldoTotalCentavos, saldoInicioMes) : null,
+    // Só para quem vê dízimo (N-4, RN-MEM-03). Da variação percentual se
+    // recupera `entradas − saídas` do mês, que inclui dízimos; subtraindo as
+    // entradas do gráfico (que exclui dízimo) sobrava o total de dízimos.
+    saldo: canSeeFinance && canSeeDizimos
+      ? variacaoPercentual(saldoTotalCentavos, saldoInicioMes)
+      : null,
     membros: variacaoPercentual(membrosAtivos, membrosInicioMes),
     visitantes: variacaoPercentual(visitantesMes, visitantesMesAnterior),
   };

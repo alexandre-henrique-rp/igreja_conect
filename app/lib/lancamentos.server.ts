@@ -25,7 +25,10 @@
 import { prisma } from "~/db/prisma.server";
 import { LancamentoCreateSchema } from "./schemas/lancamentos";
 import { assertSaldoSuficiente } from "./finance.server";
-import { assertCanWriteLancamento } from "./rbac.server";
+import { assertCanWriteLancamento, canSeeFinancials } from "./rbac.server";
+import { NotFoundError } from "./errors";
+import { apagarArquivosDoUpload, buscarUploadVinculavel } from "./storage/vinculo.server";
+import type { Prisma } from "../../generated/prisma/client";
 import { safeLog } from "./audit.server";
 import { criarAlertaNovaCobranca, criarAlertaLancamentoPago } from "./alerts.server";
 import type { SessionUser } from "./session.types";
@@ -267,9 +270,11 @@ export async function listarPorCaixa(
     where.categoria = filtros.categoria;
   }
 
-  // Filtro DIZIMO para SECRETARIO (RBAC fina service-side)
-  if (user.cargo === "SECRETARIO") {
-    where.categoria = { not: "DIZIMO" };
+  // Filtro DIZIMO (RN-MEM-03). Antes sobrescrevia `where.categoria`, o que
+  // descartava a categoria escolhida na tela para o SECRETARIO.
+  const escopo = escopoDeLancamentos(user);
+  if (escopo.categoria) {
+    where.AND = [...((where.AND as Prisma.LancamentoWhereInput[]) ?? []), escopo];
   }
 
   const page = filtros.page ?? 1;
@@ -326,3 +331,158 @@ export async function listarPorCaixa(
     pageSize,
   };
 }
+
+/**
+ * Lançamentos que o usuário pode alcançar (RN-MEM-03).
+ *
+ * **Fonte única** do filtro de dízimo. Quem não vê dízimos (todo cargo fora de
+ * `DIZIMO_CARGOS`) não alcança lançamento de DÍZIMO por nenhum caminho: listar,
+ * abrir, mudar status, trocar comprovante, somar no dashboard. Antes o filtro
+ * existia só na listagem e no detalhe, e quatro caminhos o ignoravam.
+ */
+export function escopoDeLancamentos(user: SessionUser): Prisma.LancamentoWhereInput {
+  return canSeeFinancials(user) ? {} : { categoria: { not: "DIZIMO" } };
+}
+
+/** Status que a tela de detalhe permite escolher. */
+export const STATUS_EDITAVEIS = ["PAGO", "PENDENTE", "AGENDADO"] as const;
+export type StatusEditavel = (typeof STATUS_EDITAVEIS)[number];
+
+/**
+ * Atualiza o status de um lançamento.
+ *
+ * Antes a action da rota fazia isso direto com `prisma.lancamento.update`,
+ * sem o filtro de dízimo: o SECRETARIO marcava um DÍZIMO como PAGO (disparando
+ * o alerta), e um id inexistente estourava P2025 como 500 — a diferença entre
+ * 200 e 500 revelava se o id existia (F-07).
+ *
+ * @throws {Response} 403 sem permissão de escrita.
+ * @throws {NotFoundError} inexistente ou fora do escopo do usuário.
+ */
+export async function atualizarStatusLancamento(
+  id: string,
+  status: StatusEditavel,
+  user: SessionUser,
+): Promise<void> {
+  assertCanWriteLancamento(user);
+
+  await prisma.$transaction(async (tx) => {
+    const atual = await tx.lancamento.findFirst({
+      where: { AND: [{ id }, escopoDeLancamentos(user)] },
+      select: { status: true },
+    });
+    if (!atual) throw new NotFoundError("Lançamento não encontrado.");
+
+    const lancamento = await tx.lancamento.update({
+      where: { id },
+      data: { status },
+      select: {
+        id: true,
+        tipo: true,
+        categoria: true,
+        valorCentavos: true,
+        status: true,
+        caixa: { select: { nome: true } },
+      },
+    });
+
+    // Alerta só na TRANSIÇÃO para PAGO (evita duplicar em re-salvamentos).
+    if (status === "PAGO" && atual.status !== "PAGO") {
+      await criarAlertaLancamentoPago(tx, {
+        id: lancamento.id,
+        tipo: lancamento.tipo,
+        categoria: lancamento.categoria,
+        valorCentavos: lancamento.valorCentavos,
+        status: lancamento.status,
+        caixaNome: lancamento.caixa?.nome ?? null,
+      });
+    }
+  });
+}
+
+/**
+ * Vincula um comprovante a um lançamento, substituindo o anterior.
+ *
+ * Saiu da rota `/api/lancamentos/:id/anexo`, que gravava direto no banco sem
+ * service: não aplicava o filtro de dízimo (o SECRETARIO trocava e apagava o
+ * comprovante de um DÍZIMO — A1) nem validava o upload (aceitava arquivo de
+ * outra pessoa, de outro contexto ou já excluído — A2).
+ *
+ * @throws {Response} 403 sem permissão de escrita.
+ * @throws {NotFoundError} lançamento fora do escopo, ou upload inválido.
+ * @throws {BusinessRuleError} upload ainda processando, de outro uso ou já vinculado.
+ */
+export async function vincularComprovante(
+  lancamentoId: string,
+  uploadId: string,
+  user: SessionUser,
+): Promise<{ substituido: string | null }> {
+  assertCanWriteLancamento(user);
+
+  const lancamento = await prisma.lancamento.findFirst({
+    where: { AND: [{ id: lancamentoId }, escopoDeLancamentos(user)] },
+    select: { id: true, attachmentUploadId: true },
+  });
+  if (!lancamento) throw new NotFoundError("Lançamento não encontrado.");
+
+  await buscarUploadVinculavel(uploadId, "lancamento.comprovante", lancamentoId, user);
+
+  const antigoId =
+    lancamento.attachmentUploadId && lancamento.attachmentUploadId !== uploadId
+      ? lancamento.attachmentUploadId
+      : null;
+
+  const antigo = await prisma.$transaction(async (tx) => {
+    let antigo = null;
+    if (antigoId) {
+      antigo = await tx.upload.findUnique({ where: { id: antigoId } });
+      if (antigo && !antigo.deletedAt) {
+        await tx.upload.update({
+          where: { id: antigoId },
+          data: {
+            deletedAt: new Date(),
+            retentionUntil: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+          },
+        });
+        await tx.auditLog.create({
+          data: {
+            event: "upload.deleted",
+            actorId: user.id,
+            actorRole: user.cargo,
+            details: JSON.stringify({
+              uploadId: antigoId,
+              reason: "replaced_by_new_comprovante",
+              newUploadId: uploadId,
+              contextType: "lancamento.comprovante",
+            }),
+          },
+        });
+      } else {
+        antigo = null;
+      }
+    }
+    await tx.lancamento.update({
+      where: { id: lancamentoId },
+      data: { attachmentUploadId: uploadId },
+    });
+    await tx.auditLog.create({
+      data: {
+        event: "upload.linked",
+        actorId: user.id,
+        actorRole: user.cargo,
+        details: JSON.stringify({
+          uploadId,
+          contextType: "lancamento.comprovante",
+          contextId: lancamentoId,
+          replacedOldUploadId: antigoId,
+        }),
+      },
+    });
+    return antigo;
+  });
+
+  // Arquivos físicos só depois do commit: se a transação falhar, nada sumiu.
+  if (antigo) await apagarArquivosDoUpload(antigo);
+  return { substituido: antigoId };
+}
+

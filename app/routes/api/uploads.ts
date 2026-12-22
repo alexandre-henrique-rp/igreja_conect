@@ -18,6 +18,7 @@
  */
 import type { Route } from "./+types/uploads";
 import { data } from "react-router";
+import { podeEnviarUpload } from "~/lib/storage/acesso.server";
 import { createHash } from "node:crypto";
 import { getUserFromRequest } from "~/lib/session.server";
 import { prisma } from "~/db/prisma.server";
@@ -34,9 +35,8 @@ export async function action({ request }: Route.ActionArgs) {
     return data({ error: "unauthorized" }, { status: 401 });
   }
 
-  // RBAC: apenas ADMIN/PASTOR/SECRETARIO podem subir arquivos
-  const allowedRoles = ["ADMIN", "PASTOR", "SECRETARIO"];
-  if (!user.cargo || !allowedRoles.includes(user.cargo)) {
+  // Gate barato antes de ler o corpo: sem cargo nenhum, não envia nada.
+  if (!user.cargo) {
     return data({ error: "forbidden" }, { status: 403 });
   }
 
@@ -45,6 +45,12 @@ export async function action({ request }: Route.ActionArgs) {
   const kind = formData.get("kind");
   const contextId = formData.get("contextId");
   const contextType = formData.get("contextType");
+
+  // Cargos por contexto (A5): comprovante segue quem escreve lançamento,
+  // inclusive o FINANCEIRO, que antes recebia 403 com o formulário na tela.
+  if (!podeEnviarUpload(user, contextType)) {
+    return data({ error: "forbidden" }, { status: 403 });
+  }
   const isPublicRaw = formData.get("isPublic");
   const metadataRaw = formData.get("metadata");
 
@@ -88,43 +94,17 @@ export async function action({ request }: Route.ActionArgs) {
   const buffer = Buffer.from(arrayBuffer);
   const sha256 = createHash("sha256").update(buffer).digest("hex");
 
-  // === Dedup: se já existe um upload READY com mesmo sha256+kind, reutiliza ===
-  const existing = await prisma.upload.findFirst({
-    where: {
-      sha256,
-      kind,
-      status: "READY",
-      deletedAt: null,
-    },
-  });
-  if (existing) {
-    await prisma.auditLog.create({
-      data: {
-        event: "upload.deduped",
-        actorId: user.id,
-        actorRole: user.cargo,
-        details: JSON.stringify({
-          uploadId: existing.id,
-          originalFilename: file.name,
-          contextId,
-          contextType,
-        }),
-      },
-    });
-    return data(
-      {
-        uploadId: existing.id,
-        status: "READY",
-        deduped: true,
-        statusUrl: `/api/uploads/${existing.id}`,
-      },
-      { status: 200 },
-    );
-  }
+  // Sem dedup por conteúdo (A3). Ele devolvia o upload READY de **qualquer**
+  // pessoa com o mesmo sha256: o arquivo de um usuário virava o de outro (e o
+  // vínculo, que exige dono, passaria a falhar), e o próprio retorno revelava
+  // que alguém já tinha enviado aquele conteúdo. Cada envio é um upload novo.
 
   // === Persistir metadata ANTES de subir ===
   const uploadId = crypto.randomUUID();
-  const storageKeyPrefix = sha256;
+  // Chave física pelo id do upload, não pelo sha256 (A3). Com o sha, dois
+  // uploads do mesmo arquivo dividiam o mesmo objeto no storage, e excluir ou
+  // substituir um apagava o arquivo do outro. O sha256 segue como metadado.
+  const storageKeyPrefix = uploadId;
 
   await prisma.upload.create({
     data: {

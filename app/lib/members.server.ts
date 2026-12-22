@@ -36,6 +36,7 @@ import { EmailDuplicadoError, NotFoundError, BusinessRuleError } from "./errors"
 import { safeLog, logAction } from "./audit.server";
 import { criarAlertaVisitante } from "./alerts.server";
 import type { SessionUser } from "./session.types";
+import { apagarArquivosDoUpload, buscarUploadVinculavel } from "./storage/vinculo.server";
 import type { MembroCreateInput, MembroUpdateInput } from "./schemas/membros";
 
 /** Schema Zod para validação de `tipo` em `promoverTipo` (S03-T02). */
@@ -773,3 +774,83 @@ export async function toggleDiscipulador(
 
   return updated;
 }
+
+/** Cargos que trocam o avatar de um membro. */
+const CARGOS_AVATAR = ["ADMIN", "PASTOR", "SECRETARIO"] as const;
+
+/**
+ * Vincula um avatar ao membro, substituindo o anterior.
+ *
+ * Saiu da rota `/api/membros/:id/avatar`, que gravava direto no banco e aceitava
+ * qualquer `uploadId` (A2): de outra pessoa, de outro contexto — um comprovante
+ * financeiro virava "avatar" — ou já excluído. E apagava do storage o arquivo
+ * anterior, que podia ser de outra entidade.
+ *
+ * @throws {Response} 403 se o cargo não troca avatar.
+ * @throws {NotFoundError} membro fora do escopo, ou upload inválido.
+ * @throws {BusinessRuleError} upload ainda processando, de outro uso ou já vinculado.
+ */
+export async function vincularAvatar(
+  membroId: string,
+  uploadId: string,
+  user: SessionUser,
+): Promise<{ substituido: string | null }> {
+  if (!user.cargo || !(CARGOS_AVATAR as readonly string[]).includes(user.cargo)) {
+    throw new Response("Seu perfil não pode trocar o avatar.", { status: 403 });
+  }
+  // Escopo + 404 fora dele.
+  const membro = await getMembroById(membroId, user);
+  await buscarUploadVinculavel(uploadId, "membro.avatar", membroId, user);
+
+  const antigoId =
+    membro.avatarUploadId && membro.avatarUploadId !== uploadId ? membro.avatarUploadId : null;
+
+  const antigo = await prisma.$transaction(async (tx) => {
+    let antigo = null;
+    if (antigoId) {
+      antigo = await tx.upload.findUnique({ where: { id: antigoId } });
+      if (antigo && !antigo.deletedAt) {
+        await tx.upload.update({
+          where: { id: antigoId },
+          data: {
+            deletedAt: new Date(),
+            retentionUntil: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+          },
+        });
+        await tx.auditLog.create({
+          data: {
+            event: "upload.deleted",
+            actorId: user.id,
+            actorRole: user.cargo,
+            details: JSON.stringify({
+              uploadId: antigoId,
+              reason: "replaced_by_new_avatar",
+              newUploadId: uploadId,
+            }),
+          },
+        });
+      } else {
+        antigo = null;
+      }
+    }
+    await tx.membro.update({ where: { id: membroId }, data: { avatarUploadId: uploadId } });
+    await tx.auditLog.create({
+      data: {
+        event: "upload.linked",
+        actorId: user.id,
+        actorRole: user.cargo,
+        details: JSON.stringify({
+          uploadId,
+          contextType: "membro.avatar",
+          contextId: membroId,
+          replacedOldUploadId: antigoId,
+        }),
+      },
+    });
+    return antigo;
+  });
+
+  if (antigo) await apagarArquivosDoUpload(antigo);
+  return { substituido: antigoId };
+}
+

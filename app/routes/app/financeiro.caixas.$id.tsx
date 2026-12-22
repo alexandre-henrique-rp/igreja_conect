@@ -95,7 +95,13 @@ export async function loader({ params, request, context }: Route.LoaderArgs) {
   const lancamentosComComprovante = await Promise.all(
     (lancamentos as LancamentoExtratoItem[]).map(async (l) => {
       let comprovanteUrl: string | null = null;
-      if (l.attachmentUpload && l.attachmentUpload.status === "READY") {
+      // Excluído não gera URL (A6): a exclusão agora desvincula, mas registros
+      // antigos podem continuar apontando para um upload com `deletedAt`.
+      if (
+        l.attachmentUpload &&
+        l.attachmentUpload.status === "READY" &&
+        !l.attachmentUpload.deletedAt
+      ) {
         const ext = l.attachmentUpload.ext ?? "";
         const key = `${l.attachmentUpload.storageKeyPrefix}${ext}`;
         try {

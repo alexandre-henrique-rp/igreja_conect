@@ -23,7 +23,12 @@ import { Button, Breadcrumb, BreadcrumbItem, BreadcrumbSeparator, PageHeader } f
 import { ComprovanteUpload } from "~/components/ComprovanteUpload";
 import { ErrorAlert } from "~/components/ErrorAlert";
 import { prisma } from "~/db/prisma.server";
-import { criarAlertaLancamentoPago } from "~/lib/alerts.server";
+import {
+  STATUS_EDITAVEIS,
+  atualizarStatusLancamento,
+  type StatusEditavel,
+} from "~/lib/lancamentos.server";
+import { NotFoundError } from "~/lib/errors";
 import { formatBRLFromCents } from "~/lib/money-format";
 import {
   assertCanSeeFinancialModule,
@@ -129,12 +134,14 @@ export async function loader({ params, context }: Route.LoaderArgs) {
 
 /**
  * Action: atualiza status do lançamento (PAGO | PENDENTE | AGENDADO).
- * RBAC: assertCanWriteLancamento (ADMIN/PASTOR/FINANCEIRO).
+ *
+ * A regra mora em `atualizarStatusLancamento`: RBAC de escrita e filtro de
+ * dízimo. Aqui a action fazia o `update` direto, sem filtro — o SECRETARIO
+ * marcava um DÍZIMO como PAGO (F-07) — e um id inexistente virava 500.
  */
 export async function action({ params, request, context }: Route.ActionArgs) {
   const user = context.get(userContext);
   if (!user) throw new Response("Não autenticado.", { status: 401 });
-  assertCanWriteLancamento(user);
 
   const formData = await request.formData();
   const intent = formData.get("intent");
@@ -143,44 +150,18 @@ export async function action({ params, request, context }: Route.ActionArgs) {
   if (intent !== "atualizar-status") {
     return data({ error: "Intent inválido." }, { status: 400 });
   }
-
-  if (status !== "PAGO" && status !== "PENDENTE" && status !== "AGENDADO") {
+  if (!(STATUS_EDITAVEIS as readonly unknown[]).includes(status)) {
     return data({ error: "Status inválido." }, { status: 422 });
   }
 
-  await prisma.$transaction(async (tx) => {
-    // Lê o status anterior para disparar o alerta apenas na TRANSIÇÃO
-    // para PAGO (evita duplicar notificação em re-salvamentos).
-    const atual = await tx.lancamento.findUnique({
-      where: { id: params.id },
-      select: { status: true },
-    });
-
-    const lancamento = await tx.lancamento.update({
-      where: { id: params.id },
-      data: { status: status as "PAGO" | "PENDENTE" | "AGENDADO" },
-      select: {
-        id: true,
-        tipo: true,
-        categoria: true,
-        valorCentavos: true,
-        status: true,
-        caixa: { select: { nome: true } },
-      },
-    });
-
-    // Notificação interna de pagamento confirmado (fan-out ADMIN/PASTOR/FINANCEIRO).
-    if (status === "PAGO" && atual?.status !== "PAGO") {
-      await criarAlertaLancamentoPago(tx, {
-        id: lancamento.id,
-        tipo: lancamento.tipo,
-        categoria: lancamento.categoria,
-        valorCentavos: lancamento.valorCentavos,
-        status: lancamento.status,
-        caixaNome: lancamento.caixa?.nome ?? null,
-      });
+  try {
+    await atualizarStatusLancamento(params.id, status as StatusEditavel, user);
+  } catch (e) {
+    if (e instanceof NotFoundError) {
+      throw new Response("Lançamento não encontrado.", { status: 404 });
     }
-  });
+    throw e;
+  }
 
   return { ok: true };
 }

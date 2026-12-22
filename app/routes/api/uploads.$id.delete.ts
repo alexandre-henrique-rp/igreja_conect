@@ -62,13 +62,18 @@ export async function action({ params, request }: Route.ActionArgs) {
     },
   });
 
-  // Se o membro está usando este avatar, desvincular
-  if (upload.contextType === "membro.avatar") {
-    await prisma.membro.updateMany({
-      where: { avatarUploadId: upload.id },
-      data: { avatarUploadId: null },
-    });
-  }
+  // Desvincula de onde estiver em uso. Antes só o avatar era desvinculado: o
+  // comprovante excluído continuava apontado pelo lançamento e o extrato
+  // seguia gerando URL para ele (A6). Não depende de `contextType`, que vem do
+  // cliente.
+  await prisma.membro.updateMany({
+    where: { avatarUploadId: upload.id },
+    data: { avatarUploadId: null },
+  });
+  await prisma.lancamento.updateMany({
+    where: { attachmentUploadId: upload.id },
+    data: { attachmentUploadId: null },
+  });
 
   return data({
     uploadId: upload.id,

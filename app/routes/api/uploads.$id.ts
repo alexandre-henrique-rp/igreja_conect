@@ -12,6 +12,7 @@ import { data } from "react-router";
 import { getUserFromRequest } from "~/lib/session.server";
 import { prisma } from "~/db/prisma.server";
 import { getSignedDownloadUrl, getSignedPreviewUrl } from "~/lib/storage/signed-url.server";
+import { podeVerUpload } from "~/lib/storage/acesso.server";
 
 export async function loader({ params, request }: Route.LoaderArgs) {
   const user = await getUserFromRequest(request);
@@ -23,17 +24,11 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     where: { id: params.id },
   });
 
-  if (!upload) {
+  // Autorização pelo contexto do arquivo (A4), e 404 — não 403 — fora dele,
+  // **antes** de olhar `deletedAt`: responder 410 a quem não pode ver
+  // confirmaria que o id existe.
+  if (!upload || !(await podeVerUpload(upload, user))) {
     return data({ error: "not_found" }, { status: 404 });
-  }
-
-  // RBAC: dono pode ver; ADMIN/PASTOR/SECRETARIO podem ver qualquer
-  const isOwner = upload.userId === user.id;
-  const isPrivileged =
-    user.cargo === "ADMIN" || user.cargo === "PASTOR" || user.cargo === "SECRETARIO";
-
-  if (!isOwner && !isPrivileged) {
-    return data({ error: "forbidden" }, { status: 403 });
   }
 
   // Soft-delete (LGPD): retorna 410 se foi deletado
