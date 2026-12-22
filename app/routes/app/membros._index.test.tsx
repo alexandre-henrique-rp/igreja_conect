@@ -202,6 +202,42 @@ describe("membros._index — loader (S02-T04)", () => {
     expect(result.filterValues.discipuladorId).toBeUndefined();
   });
 
+  /**
+   * F-01 do relatório de segurança. A tabela respeitava o escopo, mas os quatro
+   * cartões de total contavam com `where: {}`: um LIDER_MINISTERIO via o número
+   * de membros, visitantes e congregados da igreja inteira. O filtro
+   * "Discipulador" listava todos os discipuladores, com nome.
+   */
+  it("restrito: os cartões contam só o escopo, e o filtro de discipulador também", async () => {
+    const lider = await makeAuthUser("LIDER_MINISTERIO", "Lider Restrito");
+    const meu = await makeMembro("Meu Discipulo", "VISITANTE");
+    await prismaTest.membro.update({ where: { id: meu.id }, data: { discipuladorId: lider.id } });
+    await makeMembro("Visitante Alheio", "VISITANTE");
+    await makeMembro("Congregado Alheio", "CONGREGADO");
+    await prismaTest.membro.create({
+      data: { nome: "Discipulador Alheio", tipo: "MEMBRO_ATIVO", isDiscipulador: true },
+    });
+
+    const r = await loader(loaderArgs(makeRequest("http://localhost/app/membros"), lider));
+
+    // Mesmo conjunto da tabela: ele mesmo + o discípulo.
+    expect(r.kpiTotal).toBe(r.total);
+    expect(r.kpiTotal).toBe(2);
+    expect(r.kpiVisitantes).toBe(1);
+    expect(r.kpiCongregados).toBe(0);
+    expect((r.discipuladores ?? []).map((d) => d.nome)).not.toContain("Discipulador Alheio");
+  });
+
+  it("ADMIN: os cartões contam a igreja inteira", async () => {
+    const admin = await makeAuthUser("ADMIN");
+    await makeMembro("V1", "VISITANTE");
+    await makeMembro("C1", "CONGREGADO");
+    const r = await loader(loaderArgs(makeRequest("http://localhost/app/membros"), admin));
+    expect(r.kpiTotal).toBe(3);
+    expect(r.kpiVisitantes).toBe(1);
+    expect(r.kpiCongregados).toBe(1);
+  });
+
   it("search params inválidos: loader NÃO throw, retorna defaults (UX gentil)", async () => {
     const user = await makeAuthUser("ADMIN");
     await makeMembro("Maria");

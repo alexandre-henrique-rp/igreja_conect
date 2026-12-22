@@ -10,6 +10,12 @@ import { useState, useMemo } from "react";
 import { Form, Link, useNavigation, useFetcher } from "react-router";
 import type { Route } from "./+types/ministerios.$id";
 import { userContext } from "~/lib/user-context";
+import {
+  assertCanManageMinisterios,
+  assertCanReadMinisterio,
+  canManageMinisterios,
+} from "~/lib/rbac.server";
+import { escopoDeMembros } from "~/lib/members.server";
 import { prisma } from "~/db/prisma.server";
 import { z } from "zod";
 import {
@@ -34,9 +40,6 @@ import { ConflictError, NomeDuplicadoError } from "~/lib/errors";
 import { GerenciarFuncoes } from "~/components/GerenciarFuncoes";
 import { ModalDisponibilidade } from "~/components/ModalDisponibilidade";
 import type { AtividadeCalendario, IndisponibilidadeCalendario } from "~/components/CalendarioDisponibilidade";
-
-/** Cargos que podem gerenciar ministérios. */
-const CAN_MANAGE = ["ADMIN", "PASTOR", "SECRETARIO", "LIDER_MINISTERIO"] as const;
 
 export function meta({ data }: Route.MetaArgs) {
   const nome = (data as { ministerio?: { nome?: string } } | undefined)?.ministerio?.nome ?? "Ministério";
@@ -65,6 +68,8 @@ export async function loader({ context, params }: Route.LoaderArgs) {
 
   const ministerioId = params.id;
   if (!ministerioId) throw new Response("ID não fornecido.", { status: 400 });
+  // Antes do banco: fora do escopo dá 404 sem revelar se o id existe.
+  assertCanReadMinisterio(user, ministerioId);
 
   const ministerio = await prisma.ministerio.findUnique({
     where: { id: ministerioId },
@@ -84,17 +89,23 @@ export async function loader({ context, params }: Route.LoaderArgs) {
 
   if (!ministerio) throw new Response("Ministério não encontrado.", { status: 404 });
 
-  const canEdit =
-    user.cargo != null && (CAN_MANAGE as readonly string[]).includes(user.cargo);
+  // Mesma regra do service (`assertCanManageMinisterios`). Uma lista local
+  // incluía LIDER_MINISTERIO, então a tela mostrava botões de edição que o
+  // service recusava com 403 a cada clique.
+  const canEdit = canManageMinisterios(user);
 
-  // Membros disponíveis para adicionar (excluindo já vinculados)
+  // Membros disponíveis para adicionar (excluindo já vinculados). Só vai a
+  // quem pode adicionar: era a lista de nomes da igreja inteira entregue a
+  // qualquer sessão.
   const vinculadosIds = ministerio.membros.map((mm) => mm.membro.id);
-  const membrosDisponiveis = await prisma.membro.findMany({
-    where: { id: { notIn: vinculadosIds } },
-    select: { id: true, nome: true },
-    orderBy: { nome: "asc" },
-    take: 100,
-  });
+  const membrosDisponiveis = canEdit
+    ? await prisma.membro.findMany({
+        where: { AND: [{ id: { notIn: vinculadosIds } }, escopoDeMembros(user)] },
+        select: { id: true, nome: true },
+        orderBy: { nome: "asc" },
+        take: 100,
+      })
+    : [];
 
   // Buscar atividades e indisponibilidades do mês atual
   const agora = new Date();
@@ -157,9 +168,8 @@ export async function action({ context, request, params }: Route.ActionArgs) {
   const user = context.get(userContext);
   if (!user) throw new Response("Não autenticado.", { status: 401 });
 
-  const canEdit =
-    user.cargo != null && (CAN_MANAGE as readonly string[]).includes(user.cargo);
-  if (!canEdit) throw new Response("Sem permissão.", { status: 403 });
+  // Mesma regra que cada service aplica; a lista local divergia dela.
+  assertCanManageMinisterios(user);
 
   const ministerioId = params.id;
   if (!ministerioId) throw new Response("ID não fornecido.", { status: 400 });

@@ -8,9 +8,10 @@ import { data, redirect } from "react-router";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbSeparator, PageHeader } from "~/components/ds";
 import { FormCelula } from "~/components/FormCelula";
 import { prisma } from "~/db/prisma.server";
-import { buscarCelula, editarCelula } from "~/lib/celulas.server";
+import { assertPodeEscreverCelulas, buscarCelula, editarCelula } from "~/lib/celulas.server";
 import { BusinessRuleError, NotFoundError } from "~/lib/errors";
 import { CelulaFormSchema } from "~/lib/schemas/celulas";
+import { escopoDeMembros } from "~/lib/members.server";
 import { userContext } from "~/lib/user-context";
 import type { Route } from "./+types/celulas.$id.editar";
 
@@ -21,13 +22,21 @@ export function meta(_args: Route.MetaArgs) {
 export async function loader({ params, context }: Route.LoaderArgs) {
   const user = context.get(userContext);
   if (!user) throw new Response("Não autenticado.", { status: 401 });
+  // Mesmo gate de escrita do service, antes de qualquer consulta: o formulário
+  // lista membros, e sem isto qualquer sessão lia o cadastro abrindo a página.
+  assertPodeEscreverCelulas(user);
 
   try {
     const celula = await buscarCelula(params.id, user);
     const lideres = await prisma.membro.findMany({
       where: {
-        tipo: { not: "VISITANTE" },
-        OR: [{ celulaLiderada: null }, { celulaLiderada: { is: { id: params.id } } }],
+        AND: [
+          escopoDeMembros(user),
+          {
+            tipo: { not: "VISITANTE" },
+            OR: [{ celulaLiderada: null }, { celulaLiderada: { is: { id: params.id } } }],
+          },
+        ],
       },
       select: { id: true, nome: true },
       orderBy: { nome: "asc" },

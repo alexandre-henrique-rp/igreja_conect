@@ -358,3 +358,12 @@ export async function desvincularMembro(celulaId: string, membroId: string, user
 
   await prisma.membroCelula.delete({ where: { membroId_celulaId: { membroId, celulaId } } });
 }
+
+/**
+ * Gate de escrita do módulo, exportado para os loaders dos formulários.
+ *
+ * Os formulários de cadastro listam membros para escolher responsável/líder;
+ * sem este gate no loader, qualquer sessão lia o cadastro abrindo a página
+ * (o service só barrava o salvar).
+ */
+export { assertPodeEscrever as assertPodeEscreverCelulas };

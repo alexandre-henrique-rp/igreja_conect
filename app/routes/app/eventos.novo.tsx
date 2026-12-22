@@ -5,8 +5,9 @@ import { useState } from "react";
 import { mensagemDeErro } from "~/lib/error-messages";
 import { Form, Link, useNavigation, redirect, data } from "react-router";
 import type { Route } from "./+types/eventos.novo";
+import { escopoDeMembros } from "~/lib/members.server";
 import { userContext } from "~/lib/user-context";
-import { criarEvento } from "~/lib/eventos.server";
+import { assertPodeEscreverEventos, criarEvento } from "~/lib/eventos.server";
 import type { CriarEventoInput } from "~/lib/eventos.server";
 import { prisma } from "~/db/prisma.server";
 import { z } from "zod";
@@ -32,8 +33,12 @@ export function meta(_args: Route.MetaArgs) {
 export async function loader({ context }: Route.LoaderArgs) {
   const user = context.get(userContext);
   if (!user) throw new Response("Não autenticado.", { status: 401 });
+  // Mesmo gate de escrita do service, antes de qualquer consulta: o formulário
+  // lista membros, e sem isto qualquer sessão lia o cadastro abrindo a página.
+  assertPodeEscreverEventos(user);
 
   const membros = await prisma.membro.findMany({
+    where: escopoDeMembros(user),
     select: { id: true, nome: true },
     orderBy: { nome: "asc" },
   });

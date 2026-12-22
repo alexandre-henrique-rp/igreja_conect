@@ -259,6 +259,32 @@ export function assertCanManageMinisterios(user: SessionUser): void {
   }
 }
 
+/** Cargos que leem qualquer ministério. */
+const LEITURA_GLOBAL_MINISTERIOS = ["ADMIN", "PASTOR", "SECRETARIO", "FINANCEIRO"] as const;
+
+/**
+ * Lança se o usuário não pode ler o ministério informado.
+ *
+ * O loader de `/app/ministerios/:id` não checava nada: qualquer sessão, mesmo
+ * sem cargo, lia integrantes com o cargo de cada um, funções, atividades e uma
+ * lista de membros da igreja (F-05).
+ *
+ * - sem cargo → 403;
+ * - ADMIN, PASTOR, SECRETARIO, FINANCEIRO → qualquer ministério;
+ * - LIDER_MINISTERIO → só os que lidera (`user.ministeriosLiderados`); nos
+ *   outros, 404, para não confirmar que o id existe.
+ *
+ * @throws {Response} 403 sem cargo; 404 fora do escopo.
+ */
+export function assertCanReadMinisterio(user: SessionUser, ministerioId: string): void {
+  if (!user.cargo) {
+    throw new Response("Usuário sem permissão administrativa.", { status: 403 });
+  }
+  if ((LEITURA_GLOBAL_MINISTERIOS as readonly string[]).includes(user.cargo)) return;
+  if (user.ministeriosLiderados.includes(ministerioId)) return;
+  throw new Response("Ministério não encontrado.", { status: 404 });
+}
+
 export function assertCanTransferir(user: SessionUser): void {
   if (!user.cargo || !(TRANSFERENCIA_CARGOS as readonly string[]).includes(user.cargo)) {
     throw new Response("Você não tem permissão para realizar transferências entre caixas.", { status: 403 });

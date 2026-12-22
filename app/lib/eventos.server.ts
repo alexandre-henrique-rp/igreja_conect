@@ -240,3 +240,12 @@ export async function excluirEvento(id: string, user: SessionUser): Promise<void
 
   await prisma.evento.delete({ where: { id } });
 }
+
+/**
+ * Gate de escrita do módulo, exportado para os loaders dos formulários.
+ *
+ * Os formulários de cadastro listam membros para escolher responsável/líder;
+ * sem este gate no loader, qualquer sessão lia o cadastro abrindo a página
+ * (o service só barrava o salvar).
+ */
+export { assertPodeEscrever as assertPodeEscreverEventos };

@@ -14,9 +14,10 @@ import {
 } from "~/components/ds";
 import { FormCelula } from "~/components/FormCelula";
 import { prisma } from "~/db/prisma.server";
-import { criarCelula } from "~/lib/celulas.server";
+import { assertPodeEscreverCelulas, criarCelula } from "~/lib/celulas.server";
 import { BusinessRuleError, NotFoundError } from "~/lib/errors";
 import { CelulaFormSchema } from "~/lib/schemas/celulas";
+import { escopoDeMembros } from "~/lib/members.server";
 import { userContext } from "~/lib/user-context";
 import type { Route } from "./+types/celulas.novo";
 
@@ -27,9 +28,12 @@ export function meta(_args: Route.MetaArgs) {
 export async function loader({ context }: Route.LoaderArgs) {
   const user = context.get(userContext);
   if (!user) throw new Response("Não autenticado.", { status: 401 });
+  // Mesmo gate de escrita do service, antes de qualquer consulta: o formulário
+  // lista membros, e sem isto qualquer sessão lia o cadastro abrindo a página.
+  assertPodeEscreverCelulas(user);
 
   const lideres = await prisma.membro.findMany({
-    where: { tipo: { not: "VISITANTE" }, celulaLiderada: null },
+    where: { AND: [escopoDeMembros(user), { tipo: { not: "VISITANTE" }, celulaLiderada: null }] },
     select: { id: true, nome: true },
     orderBy: { nome: "asc" },
     take: 500,

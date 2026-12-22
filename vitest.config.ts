@@ -24,6 +24,12 @@ export default defineConfig({
     environment: "node",
     setupFiles: ["./tests/setup.ts"],
     fileParallelism: false,
+    // `setupTestDb` aplica as migrações num banco novo dentro do `beforeAll`.
+    // Na primeira execução de um nome novo isso passou de 10 s (o padrão) mais
+    // de uma vez, e o arquivo inteiro era pulado com "Hook timed out" — o que
+    // parece falha de teste sem ser. 30 s cobre a migração sem esconder um
+    // `beforeAll` realmente travado.
+    hookTimeout: 30_000,
     include: [
       "app/**/*.test.ts",
       "app/**/*.test.tsx",

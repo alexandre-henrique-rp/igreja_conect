@@ -34,6 +34,7 @@ import {
 } from "~/lib/celulas.server";
 import { BusinessRuleError, NotFoundError } from "~/lib/errors";
 import { DIAS_CELULA_LABEL, STATUS_CELULA_LABEL } from "~/lib/schemas/celulas";
+import { escopoDeMembros } from "~/lib/members.server";
 import { userContext } from "~/lib/user-context";
 import type { Route } from "./+types/celulas.$id";
 
@@ -54,8 +55,10 @@ export async function loader({ params, context }: Route.LoaderArgs) {
     const podeExcluir = user.cargo === "ADMIN" || user.cargo === "PASTOR";
 
     const [vinculos, candidatos] = await Promise.all([
+      // Só participantes que o usuário enxerga. Antes vinham todos, com e-mail,
+      // inclusive para LIDER_MINISTERIO, cujo escopo de membros é restrito.
       prisma.membroCelula.findMany({
-        where: { celulaId: params.id },
+        where: { celulaId: params.id, membro: escopoDeMembros(user) },
         select: {
           membro: { select: { id: true, nome: true, email: true, tipo: true } },
         },
@@ -63,7 +66,7 @@ export async function loader({ params, context }: Route.LoaderArgs) {
       }),
       podeGerenciar
         ? prisma.membro.findMany({
-            where: { celulas: { none: { celulaId: params.id } } },
+            where: { AND: [escopoDeMembros(user), { celulas: { none: { celulaId: params.id } } }] },
             select: { id: true, nome: true },
             orderBy: { nome: "asc" },
             take: 300,

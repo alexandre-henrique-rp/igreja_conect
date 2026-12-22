@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Route } from "./+types/membros._index";
 import { Link, Form } from "react-router";
 import { prisma } from "~/db/prisma.server";
-import { getMembroAvatarSignedUrl, listMembros } from "~/lib/members.server";
+import { escopoDeMembros, getMembroAvatarSignedUrl, listMembros } from "~/lib/members.server";
 import { userContext } from "~/lib/user-context";
 import { TabelaMembros } from "~/components/TabelaMembros";
 import { Pagination } from "~/components/Pagination";
@@ -85,7 +85,9 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     }))
   );
 
-  const baseWhere: Prisma.MembroWhereInput = {};
+  // Mesmo escopo da tabela (F-01). Era `{}`: os cartões contavam a igreja
+  // inteira para quem só enxerga o próprio escopo.
+  const baseWhere: Prisma.MembroWhereInput = escopoDeMembros(user);
 
   const [kpiTotal, kpiAtivos, kpiVisitantes, kpiCongregados, ministerios, discipuladores] =
     await Promise.all([
@@ -97,8 +99,10 @@ export async function loader({ request, context }: Route.LoaderArgs) {
         select: { id: true, nome: true },
         orderBy: { nome: "asc" },
       }),
+      // Opções do filtro "Discipulador": só quem o usuário já enxerga. Antes
+      // vinham os nomes de todos os discipuladores da igreja.
       prisma.membro.findMany({
-        where: { isDiscipulador: true },
+        where: { AND: [baseWhere, { isDiscipulador: true }] },
         select: { id: true, nome: true },
         orderBy: { nome: "asc" },
       }),

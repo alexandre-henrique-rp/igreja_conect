@@ -46,6 +46,7 @@ import { BusinessRuleError, NotFoundError } from "~/lib/errors";
 import { getFidelidadeFinanceira } from "~/lib/finance.server";
 import {
   deleteMembro,
+  escopoDeMembros,
   getMembroAvatarSignedUrl,
   getMembroById,
   toggleDiscipulador,
@@ -90,9 +91,11 @@ export async function loader({ params, context }: Route.LoaderArgs) {
   // Avatar (signed URL, 15min). Null se não tem ou se upload foi deletado.
   const avatarSigned = await getMembroAvatarSignedUrl(membro);
 
-  // Discípulos diretos do membro
+  // Discípulos diretos do membro — só os que o usuário enxerga. O líder abre a
+  // ficha de um integrante do seu ministério, e os discípulos desse integrante
+  // podem estar fora do escopo dele (N-5).
   const discipulos = await prisma.membro.findMany({
-    where: { discipuladorId: params.id },
+    where: { AND: [{ discipuladorId: params.id }, escopoDeMembros(user)] },
     select: { id: true, nome: true, tipo: true },
     orderBy: { nome: "asc" },
   });
