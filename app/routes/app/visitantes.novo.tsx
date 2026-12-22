@@ -23,6 +23,7 @@ import {
 import { ErrorAlert } from "~/components/ErrorAlert";
 import { prisma } from "~/db/prisma.server";
 import { criarVisitante } from "~/lib/acolhimento.server";
+import { temEscopoAmplo } from "~/lib/members.server";
 import { ORIGEM_LABEL, ORIGENS_VISITA, PREFERENCIAS_CONTATO, PREFERENCIA_LABEL } from "~/lib/schemas/acolhimento";
 import { EmailDuplicadoError, NotFoundError } from "~/lib/errors";
 import { MembroCreateSchema, cleanFormData } from "~/lib/schemas/membros";
@@ -121,7 +122,11 @@ export async function action({ request, context }: Route.ActionArgs) {
       },
       user,
     );
-    return redirect(`/app/visitantes/${criado.id}`);
+    // Quem tem escopo restrito e entregou o acolhimento a outra pessoa não vê
+    // a ficha (S8): volta para a lista em vez de cair num 404.
+    const autorVe =
+      temEscopoAmplo(user) || (raw.responsavelAcolhimentoId || user.id) === user.id;
+    return redirect(autorVe ? `/app/visitantes/${criado.id}` : "/app/visitantes");
   } catch (e) {
     if (e instanceof EmailDuplicadoError) {
       return data(

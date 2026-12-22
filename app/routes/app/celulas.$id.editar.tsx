@@ -85,15 +85,7 @@ export async function action({ request, params, context }: Route.ActionArgs) {
     if (e instanceof BusinessRuleError) {
       return data({ formError: e.message, values: values as Record<string, string> }, { status: 409 });
     }
-    if ((e as { code?: string })?.code === "P2002") {
-      return data(
-        {
-          formError: "Este membro já lidera outra célula.",
-          values: values as Record<string, string>,
-        },
-        { status: 409 },
-      );
-    }
+    // P2002 (líder ou nome repetidos) já chega como BusinessRuleError do service.
     throw e;
   }
 }

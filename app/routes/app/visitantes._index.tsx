@@ -31,7 +31,8 @@ import { Pagination } from "~/components/Pagination";
 import { prisma } from "~/db/prisma.server";
 import { resumoAcolhimento } from "~/lib/acolhimento.server";
 import { ORIGEM_LABEL } from "~/lib/schemas/acolhimento";
-import { listMembros } from "~/lib/members.server";
+import { escopoDeMembros, listMembros } from "~/lib/members.server";
+import { instanteEmSaoPaulo, todayInSaoPaulo } from "~/lib/date";
 import { userContext } from "~/lib/user-context";
 import type { Route } from "./+types/visitantes._index";
 
@@ -49,17 +50,23 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const q = (url.searchParams.get("q") ?? "").trim().slice(0, 100) || undefined;
   const page = Math.max(1, Number.parseInt(url.searchParams.get("page") ?? "1", 10) || 1);
 
-  const agora = new Date();
-  const inicioMes = new Date(agora.getFullYear(), agora.getMonth(), 1);
-  const inicioMesAnterior = new Date(agora.getFullYear(), agora.getMonth() - 1, 1);
-  const base = { tipo: "VISITANTE" as const };
+  // Começo do mês em São Paulo (instante), não no fuso do processo. E as
+  // contagens no escopo de quem vê (S9), como a lista.
+  const [ano, mes] = todayInSaoPaulo().split("-").map(Number) as [number, number];
+  const mm = (m: number) => String(m).padStart(2, "0");
+  const inicioMes = instanteEmSaoPaulo(`${ano}-${mm(mes)}-01`, "00:00");
+  const inicioMesAnterior =
+    mes === 1
+      ? instanteEmSaoPaulo(`${ano - 1}-12-01`, "00:00")
+      : instanteEmSaoPaulo(`${ano}-${mm(mes - 1)}-01`, "00:00");
+  const base = { tipo: "VISITANTE" as const, AND: [escopoDeMembros(user)] };
 
   const [lista, esteMes, mesAnterior] = await Promise.all([
     listMembros({ tipo: "VISITANTE", q, page, pageSize: PAGE_SIZE }, user),
     prisma.membro.count({ where: { ...base, createdAt: { gte: inicioMes } } }),
     prisma.membro.count({ where: { ...base, createdAt: { gte: inicioMesAnterior, lt: inicioMes } } }),
   ]);
-  const resumo = await resumoAcolhimento(lista.items.map((v) => v.id));
+  const resumo = await resumoAcolhimento(lista.items.map((v) => v.id), user);
 
   return {
     visitantes: lista.items.map((v) => ({

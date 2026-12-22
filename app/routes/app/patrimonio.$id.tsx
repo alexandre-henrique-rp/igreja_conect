@@ -25,7 +25,7 @@ import {
 } from "~/components/ds";
 import { getItemEstoqueDetalhe } from "~/lib/itemEstoque.server";
 import { formatBRLFromCents } from "~/lib/money-format";
-import { assertCanManageEstoque } from "~/lib/rbac.server";
+import { assertCanBaixarPerda, assertCanManageEstoque } from "~/lib/rbac.server";
 import { userContext } from "~/lib/user-context";
 import { formatCalendarDateLongBR, formatInstantDateBR } from "~/lib/date";
 import type { Route } from "./+types/patrimonio.$id";
@@ -51,8 +51,18 @@ export async function loader({ params, context }: Route.LoaderArgs) {
     podeGerenciar = false;
   }
 
+  // Baixa por perda é só do ADMIN (RN-EST-05). O botão aparecia para todo
+  // quem gerencia, e PASTOR/SECRETARIO levavam 403 ao clicar.
+  let podeDarBaixa = true;
+  try {
+    assertCanBaixarPerda(user);
+  } catch {
+    podeDarBaixa = false;
+  }
+
   return {
     podeGerenciar,
+    podeDarBaixa,
     item: {
       id: item.id,
       nome: item.nome,
@@ -106,7 +116,7 @@ function calcularDepreciacao(item: {
 }
 
 export default function PatrimonioDetalhe({ loaderData }: Route.ComponentProps) {
-  const { item, podeGerenciar } = loaderData;
+  const { item, podeGerenciar, podeDarBaixa } = loaderData;
   const emManutencao = item.statusPatrimonio === "EM_MANUTENCAO";
   const baixado = item.statusPatrimonio === "BAIXADO_PERDA" || !item.ativo;
   const depreciacao = calcularDepreciacao(item);
@@ -136,9 +146,11 @@ export default function PatrimonioDetalhe({ loaderData }: Route.ComponentProps) 
                   Enviar para manutenção
                 </Button>
               )}
-              <Button as={Link} to={`/app/estoque/${item.id}/baixa`} variant="danger">
-                Dar baixa
-              </Button>
+              {podeDarBaixa && (
+                <Button as={Link} to={`/app/estoque/${item.id}/baixa`} variant="danger">
+                  Dar baixa
+                </Button>
+              )}
             </>
           ) : undefined
         }

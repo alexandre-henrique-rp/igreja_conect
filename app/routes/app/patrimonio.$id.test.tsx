@@ -24,9 +24,11 @@ afterAll(() => {
   else process.env.TZ = tzOriginal;
 });
 
-function render() {
+function render(permissoes: { podeGerenciar?: boolean; podeDarBaixa?: boolean } = {}) {
   const loaderData = {
     podeGerenciar: false,
+    podeDarBaixa: false,
+    ...permissoes,
     item: {
       id: "p1",
       nome: "Mesa de som",
@@ -72,5 +74,19 @@ describe("patrimonio.$id — datas", () => {
   it("createdAt é instante: 02:00Z é 29/02 23:00 em São Paulo", () => {
     // Instantes continuam no fuso de São Paulo, de propósito.
     expect(render()).toContain("29/02/2024");
+  });
+});
+
+// Fase 24 (#9 da Fase 16): "Dar baixa" aparecia para PASTOR e SECRETARIO, que
+// levavam 403 ao clicar. A baixa por perda é só do ADMIN (RN-EST-05).
+describe("patrimonio.$id — botão de baixa", () => {
+  it("quem gerencia mas não dá baixa (PASTOR/SECRETARIO) não vê o botão", () => {
+    const html = render({ podeGerenciar: true, podeDarBaixa: false });
+    expect(html).toContain("Enviar para manutenção");
+    expect(html).not.toContain("Dar baixa");
+  });
+
+  it("ADMIN vê o botão", () => {
+    expect(render({ podeGerenciar: true, podeDarBaixa: true })).toContain("Dar baixa");
   });
 });

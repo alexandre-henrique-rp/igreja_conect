@@ -67,16 +67,7 @@ export async function action({ request, context }: Route.ActionArgs) {
         { status: e instanceof NotFoundError ? 404 : 409 },
       );
     }
-    // P2002: `Celula.liderId` é único — o membro já lidera outra célula.
-    if ((e as { code?: string })?.code === "P2002") {
-      return data(
-        {
-          formError: "Este membro já lidera outra célula.",
-          values: values as Record<string, string>,
-        },
-        { status: 409 },
-      );
-    }
+    // P2002 (líder ou nome repetidos) já chega como BusinessRuleError do service.
     throw e;
   }
 }

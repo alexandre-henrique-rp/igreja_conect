@@ -275,6 +275,28 @@ describe("alertas._index — action (S04-T08)", () => {
     ).rejects.toThrow();
   });
 
+  // S10 (Fase 24): o estado é por destinatário (RN-ALERTA-01), mas só ADMIN
+  // resolvia. O líder que recebe o alerta do visitante nunca conseguia.
+  it("LIDER_MINISTERIO destinatário: marcarResolvido → 302 e resolve a própria cópia", async () => {
+    const user = await makeAuthUser("LIDER_MINISTERIO" as never, "Lider");
+    const alerta = await createAlerta("Visitante novo", [user.id]);
+    const res = await action(
+      args(
+        makePostRequest("http://localhost/app/alertas", { _action: "marcarResolvido", alertaId: alerta.id }),
+        user
+      )
+    );
+    expect(res.status).toBe(302);
+    const d = await prismaTest.alertaDestinatario.findFirst({ where: { alertaId: alerta.id, membroId: user.id } });
+    expect(d?.resolvido).toBe(true);
+  });
+
+  it("LIDER_MINISTERIO: loader oferece o botão de resolver", async () => {
+    const user = await makeAuthUser("LIDER_MINISTERIO" as never, "Lider");
+    const result = await loader(args(makeGetRequest("http://localhost/app/alertas"), user));
+    expect(result.canResolve).toBe(true);
+  });
+
   it("action inválida → 422", async () => {
     const user = await makeAuthUser("ADMIN");
     let caught: unknown = null;

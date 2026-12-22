@@ -62,8 +62,13 @@ function assertPodeLer(user: SessionUser): void {
   }
 }
 
+/** Mesma regra de `assertPodeEscrever`, para a UI decidir se mostra o botão. */
+export function podeEscreverCelulas(user: SessionUser): boolean {
+  return !!user.cargo && (CARGO_ESCRITA as readonly string[]).includes(user.cargo);
+}
+
 function assertPodeEscrever(user: SessionUser): void {
-  if (!user.cargo || !(CARGO_ESCRITA as readonly string[]).includes(user.cargo)) {
+  if (!podeEscreverCelulas(user)) {
     throw new Response("Apenas ADMIN, PASTOR ou SECRETARIO podem gerenciar células.", { status: 403 });
   }
 }
@@ -177,6 +182,46 @@ export async function buscarCelula(id: string, user: SessionUser): Promise<Celul
  * @example
  *   const celula = await criarCelula({ nome: "Célula Esperança" }, user);
  */
+/**
+ * Confere o líder antes de gravar (RN-CEL-01, Fase 24): existe, está em pelo
+ * menos um ministério e não lidera outra célula. Antes só a existência era
+ * conferida; "já lidera" saía do P2002 do banco, e as rotas davam essa mesma
+ * mensagem para qualquer P2002, inclusive o de nome repetido.
+ *
+ * @throws {NotFoundError} líder inexistente.
+ * @throws {BusinessRuleError} fora de ministério ou já líder de outra célula.
+ */
+async function validarLider(liderId: string, celulaId?: string): Promise<void> {
+  const lider = await prisma.membro.findUnique({
+    where: { id: liderId },
+    select: { id: true, _count: { select: { ministerios: true } } },
+  });
+  if (!lider) {
+    throw new NotFoundError("Líder não encontrado.");
+  }
+  if (lider._count.ministerios === 0) {
+    throw new BusinessRuleError("O líder da célula precisa fazer parte de pelo menos um ministério (RN-CEL-01).");
+  }
+  const outra = await prisma.celula.findFirst({
+    where: { liderId, id: celulaId ? { not: celulaId } : undefined },
+    select: { id: true },
+  });
+  if (outra) {
+    throw new BusinessRuleError("Este membro já lidera outra célula.");
+  }
+}
+
+/** P2002 que escapou das checagens (corrida entre dois envios) vira regra. */
+function traduzirUnico(e: unknown): never {
+  if ((e as { code?: unknown } | null)?.code === "P2002") {
+    const alvo = String((e as { meta?: { target?: unknown } }).meta?.target ?? "");
+    throw new BusinessRuleError(
+      alvo.includes("lider") ? "Este membro já lidera outra célula." : "Já existe uma célula com este nome.",
+    );
+  }
+  throw e;
+}
+
 export async function criarCelula(input: CriarCelulaInput, user: SessionUser): Promise<CelulaComLider> {
   assertPodeEscrever(user);
 
@@ -186,10 +231,7 @@ export async function criarCelula(input: CriarCelulaInput, user: SessionUser): P
   }
 
   if (input.liderId) {
-    const lider = await prisma.membro.findUnique({ where: { id: input.liderId }, select: { id: true } });
-    if (!lider) {
-      throw new NotFoundError("Líder não encontrado.");
-    }
+    await validarLider(input.liderId);
   }
 
   const raw = await prisma.celula.create({
@@ -205,7 +247,7 @@ export async function criarCelula(input: CriarCelulaInput, user: SessionUser): P
       capacidade: input.capacidade ?? null,
     },
     select: celulaComLiderSelect,
-  });
+  }).catch(traduzirUnico);
 
   return formatCelula(raw);
 }
@@ -235,13 +277,8 @@ export async function editarCelula(id: string, input: EditarCelulaInput, user: S
     }
   }
 
-  if (input.liderId !== undefined) {
-    if (input.liderId) {
-      const lider = await prisma.membro.findUnique({ where: { id: input.liderId }, select: { id: true } });
-      if (!lider) {
-        throw new NotFoundError("Líder não encontrado.");
-      }
-    }
+  if (input.liderId) {
+    await validarLider(input.liderId, id);
   }
 
   const data: Record<string, unknown> = {};
@@ -256,7 +293,7 @@ export async function editarCelula(id: string, input: EditarCelulaInput, user: S
   if (input.status !== undefined && input.status) data.status = input.status;
   if (input.capacidade !== undefined) data.capacidade = input.capacidade || null;
 
-  const raw = await prisma.celula.update({ where: { id }, data, select: celulaComLiderSelect });
+  const raw = await prisma.celula.update({ where: { id }, data, select: celulaComLiderSelect }).catch(traduzirUnico);
   return formatCelula(raw);
 }
 
@@ -330,7 +367,13 @@ export async function vincularMembro(celulaId: string, membroId: string, user: S
     throw new BusinessRuleError("Membro já está vinculado a esta célula.");
   }
 
-  await prisma.membroCelula.create({ data: { celulaId, membroId } });
+  // Duplo clique passa pelos dois `findUnique` antes de qualquer `create`.
+  await prisma.membroCelula.create({ data: { celulaId, membroId } }).catch((e: unknown) => {
+    if ((e as { code?: unknown } | null)?.code === "P2002") {
+      throw new BusinessRuleError("Membro já está vinculado a esta célula.");
+    }
+    throw e;
+  });
 }
 
 /**

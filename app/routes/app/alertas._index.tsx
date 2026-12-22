@@ -12,7 +12,6 @@ import { CardAlerta } from "~/components/CardAlerta";
 import { EmptyState, Icon, KpiCard, PageHeader } from "~/components/ds";
 import { TabsFiltroAlertas } from "~/components/TabsFiltroAlertas";
 import { listAlertas, marcarLido, marcarResolvido } from "~/lib/alerts.server";
-import { assertIsAdmin } from "~/lib/rbac.server";
 import { MarcarLidoSchema, MarcarResolvidoSchema } from "~/lib/schemas/alertas";
 import type { SessionUser } from "~/lib/session.types";
 import { userContext } from "~/lib/user-context";
@@ -73,7 +72,10 @@ export async function loader({
       resolvidos: counts.resolvidos,
     },
     activeFilter,
-    canResolve: user.cargo === "ADMIN",
+    // Resolver é por destinatário (RN-ALERTA-01): quem recebe, com cargo,
+    // resolve a sua cópia. Antes só ADMIN, e o líder que recebe o alerta do
+    // visitante nunca conseguia (S10).
+    canResolve: !!user.cargo,
   };
 }
 
@@ -94,7 +96,9 @@ export async function action({ request, context }: RouteActionArgs) {
       const { alertaId } = MarcarLidoSchema.parse(formDataToRecord(formData));
       await marcarLido(alertaId, user);
     } else if (actionType === "marcarResolvido") {
-      assertIsAdmin(user);
+      if (!user.cargo) {
+        throw new Response("Usuário sem permissão administrativa.", { status: 403 });
+      }
       const { alertaId } = MarcarResolvidoSchema.parse(
         formDataToRecord(formData),
       );

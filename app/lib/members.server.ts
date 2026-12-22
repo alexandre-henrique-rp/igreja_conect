@@ -233,14 +233,22 @@ const CARGOS_SEM_RESTRICAO: readonly string[] = [
  * @example
  *   const where = { ...escopoDeMembros(user), tipo: "VISITANTE" };
  */
+/** Cargo que vê a igreja inteira (sem `escopoDeMembros`). */
+export function temEscopoAmplo(user: SessionUser): boolean {
+  return !!user.cargo && CARGOS_SEM_RESTRICAO.includes(user.cargo);
+}
+
 export function escopoDeMembros(user: SessionUser): Prisma.MembroWhereInput {
-  if (user.cargo && CARGOS_SEM_RESTRICAO.includes(user.cargo)) {
+  if (temEscopoAmplo(user)) {
     return {};
   }
 
   const alternativas: Prisma.MembroWhereInput[] = [
     { id: user.id },
     { discipuladorId: user.id },
+    // Visitantes que a pessoa acolhe (Fase 24, S8). Sem isto, o líder que
+    // cadastrava um visitante ou era o responsável recebia 404 na ficha.
+    { responsavelAcolhimentoId: user.id },
   ];
 
   if (user.ministeriosLiderados.length > 0) {
@@ -354,9 +362,18 @@ export async function getMembroById(
  * @example
  *   const novo = await createMembro({ nome: "Maria", tipo: "VISITANTE" }, user);
  */
+/** Cliente da transação de `createMembro`, para quem completa o cadastro. */
+export type TransacaoMembro = Prisma.TransactionClient;
+
 export async function createMembro(
   input: MembroCreateInput,
-  user: SessionUser
+  user: SessionUser,
+  /**
+   * Roda dentro da mesma transação, depois de criar o membro. Usado pelo
+   * cadastro de visitante (S7): consentimento e primeira visita entram juntos
+   * com o membro e o alerta, ou nada entra.
+   */
+  completar?: (tx: TransacaoMembro, membro: MembroSafe) => Promise<void>,
 ): Promise<MembroSafe> {
   assertCanWriteMembers(user);
   // Camada 3 do RBAC: sem isto, qualquer cargo criava um ADMIN — e, como criar
@@ -448,6 +465,8 @@ export async function createMembro(
           });
         }
       }
+
+      if (completar) await completar(tx, membro);
 
       return membro;
     });

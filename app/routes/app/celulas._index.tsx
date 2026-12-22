@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import { Badge, Button, EmptyState } from "~/components/ds";
 import { STATUS_CELULA_LABEL } from "~/lib/schemas/celulas";
-import { listarCelulas } from "~/lib/celulas.server";
+import { listarCelulas, podeEscreverCelulas } from "~/lib/celulas.server";
 import { userContext } from "~/lib/user-context";
 import type { Route } from "./+types/celulas._index";
 
@@ -23,7 +23,8 @@ export async function loader({ context }: Route.LoaderArgs) {
   const user = context.get(userContext);
   if (!user) throw new Response("Não autenticado.", { status: 401 });
   const celulas = await listarCelulas(user);
-  return { user, celulas };
+  // Só quem pode criar vê o botão (antes, todos viam e levavam 403).
+  return { user, celulas, canEdit: podeEscreverCelulas(user) };
 }
 
 // Paleta da barra de cor por índice (tokens semânticos do DS)
@@ -96,7 +97,7 @@ function IconUsers() {
 }
 
 export default function CelulasIndex({ loaderData }: Route.ComponentProps) {
-  const { celulas } = loaderData;
+  const { celulas, canEdit } = loaderData;
   const isEmpty = celulas.length === 0;
 
   return (
@@ -111,14 +112,16 @@ export default function CelulasIndex({ loaderData }: Route.ComponentProps) {
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <Button
-            as={Link}
-            to="/app/celulas/novo"
-            variant="primary"
-            className="whitespace-nowrap shrink-0"
-          >
-            + Nova Célula
-          </Button>
+          {canEdit && (
+            <Button
+              as={Link}
+              to="/app/celulas/novo"
+              variant="primary"
+              className="whitespace-nowrap shrink-0"
+            >
+              + Nova Célula
+            </Button>
+          )}
         </div>
       </div>
 
@@ -204,11 +207,17 @@ export default function CelulasIndex({ loaderData }: Route.ComponentProps) {
             </svg>
           }
           title="Nenhuma célula encontrada"
-          description="Crie sua primeira célula para organizar os pequenos grupos da sua igreja."
+          description={
+            canEdit
+              ? "Crie sua primeira célula para organizar os pequenos grupos da sua igreja."
+              : "A igreja ainda não tem células cadastradas."
+          }
           action={
-            <Button as={Link} to="/app/celulas/novo" variant="primary">
-              + Nova Célula
-            </Button>
+            canEdit ? (
+              <Button as={Link} to="/app/celulas/novo" variant="primary">
+                + Nova Célula
+              </Button>
+            ) : undefined
           }
         />
       ) : (

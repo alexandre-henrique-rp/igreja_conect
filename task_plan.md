@@ -4,7 +4,7 @@
 Corrigir os bugs da auditoria do Igreja Conect (RR7 + Prisma + SQLite), em ordem de severidade e depois os itens de frontend/CSS, com cada fase entregando um incremento funcional e testável, escrevendo o teste que falha antes da correção (TDD).
 
 ## Next Step
-Fase 24: storage (A6–A9, A12, A13, vídeo de 100 MB), eventos/células vs matriz, escopo do visitante, acolhimento (S7, S9, S10) e baixos restantes.
+Todas as fases concluídas. Pendente com o usuário: segredos em produção, rotação do `SESSION_SECRET` vazado, push só depois de revisar `findings.md` (repositório público).
 
 ## Current Phase
 Phase 24
@@ -345,7 +345,15 @@ Phase 24
 - **Status:** complete
 
 ### Phase 24: Storage e o restante
-- [ ] A3, A6–A9, A12, A13; limite de vídeo — **depende de decisão**
-- [ ] Eventos/células vs matriz, escopo do visitante, acolhimento (S7–S10) — **dependem de decisão**
-- [ ] Baixos restantes da Fase 16
-- **Status:** pending
+- [x] A6: limpeza de retenção (`limpeza.server.ts`, de hora em hora pelo worker): apaga original, variants e staging, marca `purgedAt` (migração `20261222200000`) e tira o nome do arquivo; não apaga objeto que upload antigo (prefixo sha256) ainda divide
+- [x] A7: vídeo e áudio com teto de 100 MB (decisão 5), igual ao do worker; `POST /api/uploads` lê o corpo com limite; staging apagado quando o worker desiste
+- [x] A8: jobs RUNNING voltam à fila no boot; loop do worker não derruba o Node; upload só vira FAILED na última tentativa
+- [x] A9: variants no formato do original, com EXIF de orientação aplicado e limite de 40 MP
+- [x] A12: `/api/files` recusa arquivo excluído (id ou sha256 antigo) e manda `nosniff` + CSP `sandbox`
+- [x] A13: tipos aceitos = tipos detectáveis; `.mov` reconhecido; comprovante em foto (JPEG/PNG/WebP como documento) deixou de ser recusado
+- [x] Q2/#6: LIDER_MINISTERIO cria eventos; discipulador sem cargo segue bloqueado e a matriz foi corrigida; botões de criar só para quem pode
+- [x] Q3/S8: escopo inclui visitantes que a pessoa acolhe; cargo restrito sem responsável escolhido vira o responsável; redireciona à lista quando entrega o acolhimento a outro
+- [x] S7: visitante, alerta, consentimento e primeira visita numa transação. S9: KPIs no escopo (e mês em São Paulo). S10: destinatário com cargo resolve o próprio alerta
+- [x] Baixos: patrimônio "Dar baixa" só para ADMIN (#9); RN-CEL-01 e líder duplicado validados, P2002 traduzido (#4, #8); log sem caracteres de controle (F-18)
+- Já resolvidos antes ou sem mudança: B1 (ficha usa `mensagemDeErro`), B3 (dízimo filtra ENTRADA), N-3 (ADMIN precisa ver a conta que desbloqueia), eventos #7 (nenhuma rota muda status de evento; fica para quando houver)
+- **Status:** complete

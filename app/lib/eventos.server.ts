@@ -47,7 +47,17 @@ export type EventoComResponsavel = Evento & {
 };
 
 const CARGO_LEITURA = ["ADMIN", "PASTOR", "SECRETARIO", "FINANCEIRO", "LIDER_MINISTERIO"] as const;
-const CARGO_ESCRITA = ["ADMIN", "PASTOR", "SECRETARIO"] as const;
+/**
+ * LIDER_MINISTERIO entrou na Fase 24: a matriz de RBAC sempre lhe deu ✅ em
+ * Eventos (o líder organiza o retiro, o ensaio aberto, a campanha do
+ * ministério), mas o código barrava. O discipulador sem cargo segue fora.
+ */
+const CARGO_ESCRITA = ["ADMIN", "PASTOR", "SECRETARIO", "LIDER_MINISTERIO"] as const;
+
+/** Mesma regra de `assertPodeEscrever`, para a UI decidir se mostra o botão. */
+export function podeEscreverEventos(user: SessionUser): boolean {
+  return !!user.cargo && (CARGO_ESCRITA as readonly string[]).includes(user.cargo);
+}
 
 function assertPodeLer(user: SessionUser): void {
   if (!user.cargo || !(CARGO_LEITURA as readonly string[]).includes(user.cargo)) {
@@ -56,8 +66,8 @@ function assertPodeLer(user: SessionUser): void {
 }
 
 function assertPodeEscrever(user: SessionUser): void {
-  if (!user.cargo || !(CARGO_ESCRITA as readonly string[]).includes(user.cargo)) {
-    throw new Response("Apenas ADMIN, PASTOR ou SECRETARIO podem gerenciar eventos.", { status: 403 });
+  if (!podeEscreverEventos(user)) {
+    throw new Response("Apenas ADMIN, PASTOR, SECRETARIO ou líder de ministério podem gerenciar eventos.", { status: 403 });
   }
 }
 

@@ -238,3 +238,9 @@ Respondidas durante a execução da suíte, serão aplicadas em seguida:
 - CSP com nonce (entry.server + NonceContext + root) e cabeçalhos fixos em server.mjs, regra em `seguranca-http.ts`. Smoke com `node server.mjs` + curl: 6/6 scripts com o nonce do cabeçalho; Playwright (headless shell 1260): login, /app e navegação para /app/membros sem erro nem aviso. `interest-cohort` removido da Permissions-Policy (o Chromium avisa que não conhece). `upgrade-insecure-requests` fora (quebraria o build servido em http local).
 - Dependências: react-router 7.18.8, zod 4.6.7, sharp 0.35.6, express 4.22.3; `pnpm dedupe`. Restam só alertas da CLI do Prisma.
 - X4: teste `app/routes/app/erros-crus.test.ts` (6/6 falhavam antes). A10: `app/routes/api/uploads-detalhes.test.ts` (2/3 falhavam antes).
+
+## Fase 24 — Storage e o restante
+- Storage: `storage-ciclo.test.ts` (15), `uploads-limite.test.ts` (2, reversão provada). Migração `20261222200000_upload_purged_at`; backup do dev.db em `/tmp/dev.db.bak-fase24`.
+- Regras: `eventos-celulas-matriz.test.ts` (9/9 falhavam), `visitante-escopo.test.ts` (4/6 falhavam), 2 testes novos em `alertas._index.test.tsx` (falhavam), `celulas-regras.test.ts` (4/5 falhavam), 2 em `patrimonio.$id.test.tsx` (1 falhava).
+- Matriz de RBAC: discipulador sem cargo 🚫 em Células e Eventos (era 👁 só no papel).
+- Guarda de datas: `visitantes._index.tsx` saiu de `DEBITO_ANTIGO`; teto 15 → 14.

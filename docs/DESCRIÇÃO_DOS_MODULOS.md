@@ -22,12 +22,14 @@ O sistema conta com **5 perfis administrativos** no enum `Cargo` (`prisma/schema
 | **PASTOR** | ✅ | 👁 | ✅ | ✅ | ✅ | 🚫 | ✅ | ✅ | ✅ | ✅ |
 | **FINANCEIRO** | ✅ | 👁 | ✅ (trava saldo) | 👁 | 👁 | 🚫 | ✅ (aprova) | 👁 | 👁 | 👁 |
 | **SECRETÁRIO(A)** | ✅ | 🚫 | ✅ (trava saldo) | ✅ (autoriza) | ✅ (envio) | 🚫 | ✅ (solicita) | ✅ | ✅ | ✅ |
-| **discipulador** (flag, sem cargo) | ✅ 🔒 (escopo: seus discípulos) | 🚫 | 🚫 | 👁 | 👁 | 🚫 | 👁 | 🚫 | 👁 | 👁 |
+| **discipulador** (flag, sem cargo) | ✅ 🔒 (escopo: seus discípulos) | 🚫 | 🚫 | 👁 | 👁 | 🚫 | 👁 | 🚫 | 🚫 | 🚫 |
 | **LÍDER MIN.** | ✅ 🔒 (escopo: seu min.) | 🚫 | 🚫 | 👁 | 👁 | 🚫 | 👁 | ✅ (escalas do min.) | 👁 | ✅ |
 
 > 🔒 **Escopo restrito (Fase 14):** quem não tem cargo amplo (ADMIN, PASTOR, SECRETARIO ou FINANCEIRO) vê a **união** de três conjuntos — a si mesmo, seus discípulos (`discipuladorId === user.id`) e os membros dos ministérios que lidera (`MinisterioMembro.lider = true`). Fonte única em `escopoDeMembros` (`app/lib/members.server.ts`), consumida por `listMembros`, `getMembroById`, o autocomplete de `/api/search` e o dashboard.
 >
 > A versão anterior desta nota previa só o filtro por ministério, enquanto o código aplicava só o filtro por discipulado — um líder que não discipulasse ninguém abria a lista de membros vazia. A nota também falava em `user.ministerioLideranca` no singular, mas `MinisterioMembro.lider` é por vínculo: a mesma pessoa lidera N ministérios.
+>
+> **Células e Eventos (Fase 24):** a linha do discipulador sem cargo dizia 👁 nas duas colunas, mas o código sempre exigiu cargo para ler células e eventos. A decisão foi manter o bloqueio e corrigir a matriz: a flag de discipulador dá acesso aos discípulos, não aos módulos da igreja. Já o ✅ do LÍDER MIN. em Eventos passou a valer no código, que antes só deixava ADMIN, PASTOR e SECRETARIO criar.
 >
 > **Estoque de consumo e patrimônio do PASTOR:** passou de 👁 para ✅ na Fase 14. O código sempre teve `ESTOQUE_MANAGE_CARGOS = ["ADMIN", "PASTOR", "SECRETARIO"]`, e negar a edição de item a quem a matriz já habilita a aprovar a requisição de compra era incoerente. Em igreja pequena o pastor costuma ser quem administra.
 

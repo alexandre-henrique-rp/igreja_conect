@@ -71,7 +71,10 @@ async function resultado(rota: string, user: SessionUser) {
 const ROTAS = ["eventos.novo", "celulas.novo", "celulas.$id.editar"];
 
 describe.each(ROTAS)("%s — loader", (rota) => {
-  it.each([null, "FINANCEIRO", "LIDER_MINISTERIO"])(
+  // Fase 24 (decisão 2): LIDER_MINISTERIO cria eventos. Em células segue só
+  // leitura.
+  const barrados = rota === "eventos.novo" ? [null, "FINANCEIRO"] : [null, "FINANCEIRO", "LIDER_MINISTERIO"];
+  it.each(barrados)(
     "cargo %s: 403 e nenhum nome do cadastro",
     async (cargo) => {
       const r = await resultado(rota, await sessao(cargo));
@@ -79,6 +82,14 @@ describe.each(ROTAS)("%s — loader", (rota) => {
       expect(r.corpo).not.toContain("Nome Do Cadastro");
     },
   );
+
+  if (rota === "eventos.novo") {
+    it("LIDER_MINISTERIO abre o formulário, mas só com os membros do seu escopo", async () => {
+      const r = await resultado(rota, await sessao("LIDER_MINISTERIO"));
+      expect(r.status).toBe(200);
+      expect(r.corpo).not.toContain("Nome Do Cadastro");
+    });
+  }
 
   it.each(["ADMIN", "PASTOR", "SECRETARIO"])("%s abre o formulário", async (cargo) => {
     const r = await resultado(rota, await sessao(cargo));

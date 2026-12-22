@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import { Button, EmptyState } from "~/components/ds";
-import { listarEventos } from "~/lib/eventos.server";
+import { listarEventos, podeEscreverEventos } from "~/lib/eventos.server";
 import { userContext } from "~/lib/user-context";
 import { formatInstantDateBR, formatInstantTimeBR } from "~/lib/date";
 import type { Route } from "./+types/eventos._index";
@@ -19,7 +19,8 @@ export async function loader({ context }: Route.LoaderArgs) {
   const user = context.get(userContext);
   if (!user) throw new Response("Não autenticado.", { status: 401 });
   const eventos = await listarEventos(user);
-  return { user, eventos };
+  // Só quem pode criar vê o botão (antes, todos viam e levavam 403).
+  return { user, eventos, canEdit: podeEscreverEventos(user) };
 }
 
 const STATUS_STYLES: Record<string, string> = {
@@ -109,7 +110,7 @@ function IconLocation() {
 }
 
 export default function EventosIndex({ loaderData }: Route.ComponentProps) {
-  const { eventos } = loaderData;
+  const { eventos, canEdit } = loaderData;
   const isEmpty = eventos.length === 0;
 
   return (
@@ -124,14 +125,16 @@ export default function EventosIndex({ loaderData }: Route.ComponentProps) {
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <Button
-            as={Link}
-            to="/app/eventos/novo"
-            variant="primary"
-            className="whitespace-nowrap shrink-0"
-          >
-            + Novo Evento
-          </Button>
+          {canEdit && (
+            <Button
+              as={Link}
+              to="/app/eventos/novo"
+              variant="primary"
+              className="whitespace-nowrap shrink-0"
+            >
+              + Novo Evento
+            </Button>
+          )}
         </div>
       </div>
 
@@ -231,11 +234,17 @@ export default function EventosIndex({ loaderData }: Route.ComponentProps) {
             </svg>
           }
           title="Nenhum evento encontrado"
-          description="Crie seu primeiro evento para organizar as programações especiais da igreja."
+          description={
+            canEdit
+              ? "Crie seu primeiro evento para organizar as programações especiais da igreja."
+              : "Nenhum evento programado por enquanto."
+          }
           action={
-            <Button as={Link} to="/app/eventos/novo" variant="primary">
-              + Novo Evento
-            </Button>
+            canEdit ? (
+              <Button as={Link} to="/app/eventos/novo" variant="primary">
+                + Novo Evento
+              </Button>
+            ) : undefined
           }
         />
       ) : (

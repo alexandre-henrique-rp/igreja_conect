@@ -23,7 +23,7 @@
 import { prisma } from "~/db/prisma.server";
 import { logAction } from "./audit.server";
 import { NotFoundError } from "./errors";
-import { createMembro, getMembroById, promoverTipo } from "./members.server";
+import { createMembro, escopoDeMembros, getMembroById, promoverTipo, temEscopoAmplo } from "./members.server";
 import {
   ORIGEM_LABEL,
   TIPOS_REGISTRO,
@@ -68,32 +68,38 @@ export async function criarVisitante(input: CriarVisitanteInput, user: SessionUs
     if (!resp) throw new NotFoundError("Responsável pelo acolhimento não encontrado.");
   }
 
-  const criado = await createMembro({ ...input.base, tipo: "VISITANTE" }, user);
+  // Decisão 3 (Fase 24): cargo restrito que não escolhe responsável vira o
+  // responsável. Senão o visitante que acabou de cadastrar sairia do seu
+  // escopo e a ficha daria 404.
+  const responsavelAcolhimentoId =
+    input.responsavelAcolhimentoId ?? (temEscopoAmplo(user) ? null : user.id);
+
   const agora = new Date();
   const dataVisita = input.dataPrimeiraVisita ?? agora;
 
-  await prisma.$transaction([
-    prisma.membro.update({
-      where: { id: criado.id },
+  // Membro, alerta, consentimento e primeira visita numa transação só (S7).
+  const criado = await createMembro({ ...input.base, tipo: "VISITANTE" }, user, async (tx, membro) => {
+    await tx.membro.update({
+      where: { id: membro.id },
       data: {
         dataPrimeiraVisita: dataVisita,
         origemVisita: input.origemVisita ?? null,
         preferenciaContato: input.preferenciaContato ?? null,
-        responsavelAcolhimentoId: input.responsavelAcolhimentoId ?? null,
+        responsavelAcolhimentoId,
         observacoesVisita: input.observacoesVisita ?? null,
         consentimentoContatoEm: agora,
       },
-    }),
-    prisma.registroAcolhimento.create({
+    });
+    await tx.registroAcolhimento.create({
       data: {
-        membroId: criado.id,
+        membroId: membro.id,
         tipo: "PRIMEIRA_VISITA",
         descricao: input.origemVisita ? `Origem: ${ORIGEM_LABEL[input.origemVisita]}` : "Primeira visita registrada",
         autorId: user.id,
         createdAt: dataVisita,
       },
-    }),
-  ]);
+    });
+  });
 
   await logAction({
     membroId: criado.id,
@@ -231,7 +237,9 @@ export async function converterVisitante(
  * Os KPIs consideram todos os visitantes (sem filtro de busca); `porMembro`
  * traz origem, responsável e status só dos ids pedidos.
  */
-export async function resumoAcolhimento(ids: string[]) {
+export async function resumoAcolhimento(ids: string[], user: SessionUser) {
+  // KPIs no escopo de quem vê (S9). Antes contavam a igreja inteira.
+  const escopo = escopoDeMembros(user);
   const agora = Date.now();
   const ha30dias = new Date(agora - 30 * 24 * 3600 * 1000);
   const ha90dias = new Date(agora - 90 * 24 * 3600 * 1000);
@@ -252,17 +260,21 @@ export async function resumoAcolhimento(ids: string[]) {
     }),
     prisma.membro.count({
       where: {
+        AND: [escopo],
         tipo: "VISITANTE",
         registrosAcolhimento: { some: { tipo: "PROXIMA_ACAO", concluido: false } },
       },
     }),
     prisma.membro.count({
       where: {
+        AND: [escopo],
         tipo: "VISITANTE",
         registrosAcolhimento: { some: { tipo: "RETORNO", createdAt: { gte: ha30dias } } },
       },
     }),
-    prisma.registroAcolhimento.count({ where: { tipo: "CONVERSAO", createdAt: { gte: ha90dias } } }),
+    prisma.registroAcolhimento.count({
+      where: { tipo: "CONVERSAO", createdAt: { gte: ha90dias }, membro: escopo },
+    }),
   ]);
 
   const porMembro = new Map(
